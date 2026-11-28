@@ -507,6 +507,10 @@ export const ACHIEVEMENTS = {
   towtruck: { name: 'Repo Man', text: 'You scrapped the Tow Truck Titan.', reward: 'box_gold' },
   metermaid: { name: 'Fight the Fine', text: 'You tore up the Meter Maid\'s last ticket.', reward: 'box_gold' },
   floor3: { name: 'Lower Level', text: 'You took the stairs to Floor 3.', reward: 'box_silver' },
+  encore: { name: 'Encore!', text: 'You beat an Encore boss in a rematch.', reward: 'box_gold' },
+  surprise: { name: 'Plot Twist', text: 'You found a surprise room.', reward: 'box_silver' },
+  rivalfriend: { name: 'Frenemies', text: 'A rival crawler decided you are on the same side.', reward: 'box_silver' },
+  rivalfoe: { name: 'Bad Blood', text: 'You beat the muscle a rival sent after you.', reward: 'box_silver' },
 };
 
 export const BOOKIE = {

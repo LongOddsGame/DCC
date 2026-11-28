@@ -354,3 +354,12 @@ textarea { width: 100%; font-family: var(--body); font-size: 18px; line-height: 
 .qfloor .qbar { flex: 1; height: 8px; margin: 0; }
 .qgiver { font-size: 13px; color: var(--muted); padding: 2px 2px 0; }
 .qgiver b { color: var(--paper); }
+.card.locked { opacity: 0.55; border-style: dashed; }
+.hof-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; background: var(--panel); border: 2px solid var(--edge2); font-size: 15px; }
+.hof-row .r { color: var(--gold); text-align: right; }
+.hof-row.dim { opacity: 0.5; }
+.bet { display: flex; gap: 8px; align-items: center; text-align: left; background: var(--panel); border: 3px solid var(--edge2); padding: 8px 10px; width: 100%; color: inherit; font: inherit; }
+.bet.on { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
+.bet .box { font-size: 20px; width: 24px; text-align: center; }
+.bet .nm { font-size: 16px; font-weight: 600; display: block; }
+.bet .ds { font-size: 13px; color: var(--muted); display: block; line-height: 1.3; }
