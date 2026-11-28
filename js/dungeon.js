@@ -229,7 +229,44 @@ export function generateFloor(seed, floor, opts = {}) {
   for (let i = 0; i < W * H; i++) if (tiles[i] === T.FLOOR && rng.chance(0.03)) decor[i] = rng.int(1, 3);
 
   const rule = rng.pick(FLOOR_RULES.filter((x) => fd.rules.includes(x.id)));
-  return { floor, mobTypes: types, w: W, h: H, tiles, decor, rooms, stages, gates, start: { x: start.cx, y: start.cy }, stairs, bosses, doc, booths, benches, shops, beds, questGivers, safeRoom, safeRooms, chests, mobs, rule, far, dist };
+
+  // Surprise rooms and rival crawler spots. They use their own random numbers, rolled after everything
+  // else, so floors in older saves keep the same rooms, mobs and chests they always had.
+  const xr = makeRng((seed ^ 0x9e3779b9) + floor * 104729);
+  const freeX = (room) => {
+    for (let i = 0; i < 40; i++) {
+      const p = { x: xr.int(room.x, room.x + room.w - 1), y: xr.int(room.y, room.y + room.h - 1) };
+      if (at(p.x, p.y) === T.FLOOR && !taken.has(key(p)) && !nearDoor(room, p.x, p.y)) { taken.add(key(p)); return p; }
+    }
+    return null;
+  };
+  const usedRooms = new Set([bossRoom, boss2Room]);
+  const roomIn = (st, minCol = 0) => xr.shuffle(fightRooms.filter((r) => r.stage === st && r.col >= minCol && !usedRooms.has(r)))[0];
+  const surprises = [];
+  const kinds = [xr.pick(['gamble', 'merchant']), ...xr.shuffle(['gamble', 'merchant', 'trap', 'champ']).slice(0, 3)];
+  for (let st = 0; st < STAGES; st++) {
+    const r = roomIn(st, st === 0 ? FIRST_SECTION_COLS : 0);
+    if (!r) continue;
+    const p = freeX(r);
+    if (!p) continue;
+    usedRooms.add(r);
+    const id = 's' + st, kind = kinds[st], depth = depthOf(r);
+    surprises.push({ id, kind, x: p.x, y: p.y, stage: st, depth });
+    if (kind === 'champ') {
+      const grp = makeGroup(xr, types, traitIds, Math.min(1, depth + 0.15), true);
+      for (const m of grp.members) m.champ = true;
+      mobs.push({ id: 'p' + st, x: p.x, y: p.y, depth, still: true, champ: true, surprise: id, ...grp });
+    }
+  }
+  // A rival crawler shows up twice a floor: once in Stage 1 or 2, once in Stage 3.
+  const rivalSpots = [];
+  [[xr.pick([0, 1]), 0], [2, 1]].forEach(([st, n]) => {
+    const r = roomIn(st, st === 0 ? FIRST_SECTION_COLS + 1 : 0);
+    const p = r && freeX(r);
+    if (p) { usedRooms.add(r); rivalSpots.push({ id: 'rv' + n, x: p.x, y: p.y, stage: st, n }); }
+  });
+
+  return { floor, mobTypes: types, w: W, h: H, tiles, decor, rooms, stages, gates, start: { x: start.cx, y: start.cy }, stairs, bosses, doc, booths, benches, shops, beds, questGivers, safeRoom, safeRooms, chests, mobs, rule, far, dist, surprises, rivalSpots };
 }
 
 // Which stage (0 to 3) a tile is in.

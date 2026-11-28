@@ -8,6 +8,7 @@ import { QUESTS, QUEST_BY_ID, QUEST_NPCS, QUEST_ACHIEVEMENTS } from './quests.js
 import { SLOT_COUNT, readSlot, writeSlot, deleteSlot, listSlots, exportCode, importCode } from './save.js?v=__BUILD_VERSION__';
 import { VERSION, checkForUpdate, installUpdate } from './version.js?v=__BUILD_VERSION__';
 import { SUGGEST_KEY, COUNTER_CODE } from './config.js?v=__BUILD_VERSION__';
+import { meta, recordHero, setFlag, heroes as hofHeroes, totals as hofTotals, BACKERS, PICKY, unlocked, newUnlocks, todayKey, dailySeed, dailyBest, recordDaily, dailyHistory } from './meta.js?v=__BUILD_VERSION__';
 import { trackPlay, flushStats, statsOn, setStatsOn, playerName, setPlayerName } from './stats.js?v=__BUILD_VERSION__';
 
 Object.assign(ACHIEVEMENTS, QUEST_ACHIEVEMENTS);
@@ -226,8 +227,8 @@ function docMood() {
 }
 
 // ---------- New game, loading, saving ----------
-function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [], sex = 'm') {
-  const seed = newSeed();
+function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [], sex = 'm', backer = 'none', opts = {}) {
+  const seed = opts.seed != null ? opts.seed : newSeed();
   G = {
     v: 3, slot, name, sex, job: jobId, perks: perks.slice(), race: raceId, cls: clsId, seed, floor: tutorial ? 0 : 1,
     lvl: 1, xp: 0, hp: 0, mp: 0, tokens: 5,
@@ -253,12 +254,32 @@ function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [],
   G.equip.weapon = 'w_pipe';
   if (clsId === 'scrapper') addItem('bomb', 3, true);
   if (byId(CLASSES, clsId).magic) addItem('potion_mana', 2, true);
+  applyBacker(backer);
+  if (opts.daily) G.daily = opts.daily;
   buildFloor();
   G.pos = { ...FL.start };
   save();
   enterMap(true);
 }
 
+// A backer is a starting bonus the hero picks from the unlocks (see BACKERS in meta.js).
+function applyBacker(id) {
+  if (!id || id === 'none' || !unlocked().includes(id)) return;
+  G.backer = id;
+  if (id === 'kit') addItem('potion_heal', 2, true);
+  if (id === 'scout') { addItem('potion_path', 1, true); addItem('potion_radar', 1, true); }
+  if (id === 'veteran') { G.lvl = 2; const s = stats(); G.hp = s.maxHp; G.mp = s.maxMp; }
+  if (id === 'friend') G.doc.trust += 8;
+  if (id === 'trustfund') G.tokens += 150;
+  if (id === 'highroller') addItem('box_gold', 1, true);
+  if (id === 'regular') { addItem('bomb', 3, true); addItem('potion_mana_big', 1, true); }
+}
+// The strongest backer you have unlocked (Quick Start uses it).
+function bestSponsor() {
+  const order = ['veteran', 'kit', 'scout', 'trustfund', 'highroller', 'regular', 'encore', 'friend'];
+  const have = unlocked();
+  return order.find((id) => have.includes(id)) || 'none';
+}
 function emptyEquip() { const e = {}; for (const sl of GEAR_SLOTS) e[sl] = null; return e; }
 
 function buildFloor() {
@@ -274,7 +295,40 @@ function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => { if
 function save() {
   clearTimeout(saveTimer);
   if (SEEN) G.seen = encodeSeen(SEEN);
+  if (G.daily) G.dScoreLast = dailyScore();
   writeSlot(G.slot, JSON.parse(JSON.stringify(G)));
+  recordHof();
+}
+// The Hall of Fame keeps a line for every hero, and new unlocks get announced once.
+function recordHof() {
+  try {
+    recordHero({
+      seed: G.seed, daily: G.daily || '', name: G.name, sex: G.sex, race: race().name, cls: cls().name, lvl: G.lvl, floor: G.floor,
+      kills: G.kills, deaths: G.deaths, boxes: G.boxesOpened, quests: (G.q && G.q.d ? G.q.d.length : 0),
+      bossKills: Object.keys(BOSSES).filter((b) => G.ach[b]).length + (G.encoreWins || 0),
+      ach: Object.keys(G.ach || {}), cleared: G.cleared ? G.floor : G.floor - 1, odds: Math.round(G.odds), playTime: Math.round(G.playTime), score: G.daily ? dailyScore() : 0,
+    });
+    for (const id of newUnlocks()) {
+      const b = id === 'picky' ? PICKY : BACKERS.find((x) => x.id === id);
+      if (b) unlockNotes.push(`<span class="good">NEW UNLOCK for your next heroes: ${esc(b.name)}!</span> ${esc(b.desc)} (See the Hall of Fame.)`);
+    }
+    if (mode === 'map' || mode === 'battle') flushUnlockNotes();
+  } catch (err) { if (window.__loErr) window.__loErr(err); }
+}
+let unlockNotes = [];
+function flushUnlockNotes() { for (const n of unlockNotes) say(n); unlockNotes = []; }
+// Heroes saved before the Hall of Fame existed get added the first time the title screen shows them.
+function seedHofFromSlots() {
+  try {
+    listSlots().forEach((sl) => {
+      if (!sl || !sl.seed) return;
+      const r = byId(RACES, sl.race), c = byId(CLASSES, sl.cls);
+      recordHero({ seed: sl.seed, daily: '', name: sl.name, sex: sl.sex, race: r ? r.name : sl.race, cls: c ? c.name : sl.cls, lvl: sl.lvl, floor: sl.floor,
+        kills: sl.kills || 0, deaths: sl.deaths || 0, boxes: sl.boxesOpened || 0, quests: sl.q && sl.q.d ? sl.q.d.length : 0,
+        bossKills: Object.keys(BOSSES).filter((b) => sl.ach && sl.ach[b]).length + (sl.encoreWins || 0), ach: Object.keys(sl.ach || {}),
+        cleared: sl.cleared ? sl.floor : sl.floor - 1, odds: Math.round(sl.odds || 0), playTime: Math.round(sl.playTime || 0), score: 0 });
+    });
+  } catch { /* the Hall of Fame is optional */ }
 }
 
 function loadSlot(i) {
@@ -355,7 +409,7 @@ function updateHud() {
   if (G.radar > 0) { tEl.textContent = 'RADAR ' + Math.ceil(G.radar) + 's'; tEl.classList.toggle('warn', G.radar <= 10); }
   else if (G.guide > 0) { tEl.textContent = 'COMPASS ' + Math.ceil(G.guide) + 's'; tEl.classList.toggle('warn', G.guide <= 10); }
   else if (G.safeGuide > 0) { tEl.textContent = 'SAFE ROOM ' + Math.ceil(G.safeGuide) + 's'; tEl.classList.toggle('warn', G.safeGuide <= 10); }
-  else { tEl.textContent = FL && !FL.tutorial ? (FL.stages && stageAt(FL, G.pos.x) < FL.stages.length - 1 ? 'STAGE ' + (stageAt(FL, G.pos.x) + 1) + '/' + FL.stages.length : 'BOSS ' + G.bossesDead.length + '/2') : ''; tEl.classList.remove('warn'); }
+  else { tEl.textContent = FL && !FL.tutorial ? (FL.stages && stageAt(FL, G.pos.x) < FL.stages.length - 1 ? 'STAGE ' + (stageAt(FL, G.pos.x) + 1) + '/' + FL.stages.length : G.encore ? (G.encoreBossDead ? 'ENCORE DONE' : 'ENCORE') : 'BOSS ' + G.bossesDead.length + '/2') : ''; tEl.classList.remove('warn'); }
   $('hud-odds').textContent = Math.max(1, Math.round(G.odds)) + ' TO 1';
   $('hp-fill').style.width = clamp((G.hp / s.maxHp) * 100, 0, 100) + '%';
   $('mp-fill').style.width = clamp((G.mp / s.maxMp) * 100, 0, 100) + '%';
@@ -396,6 +450,7 @@ function showTitle() {
   $('hud').hidden = true;
   clearLog();
   controls.innerHTML = '';
+  seedHofFromSlots();
   const slots = listSlots();
   const used = slots.filter(Boolean).length;
   const rows = slots.map((s, i) => {
@@ -423,7 +478,10 @@ function showTitle() {
     </div>
     <div class="row-between"><h2>SAVE SLOTS</h2><span class="muted" style="font-size:14px">${used} of ${SLOT_COUNT} used</span></div>
     <div class="stack">${rows}</div>
-    <div class="foot">${upd}
+    <div class="foot">
+      ${dailyTitleHtml()}
+      <button class="btn gold" data-act="hof">HALL OF FAME</button>
+      ${upd}
       <span class="muted" style="font-size:14px; min-height:18px">${esc(titleState.updateMsg)}</span>
       <button class="btn" data-act="transfer">MOVE A SAVE TO ANOTHER DEVICE</button>
       ${sugBtn}
@@ -531,13 +589,14 @@ function rollClassOffers() {
   let last = [];
   try { last = JSON.parse(localStorage.getItem('lo_lastClasses') || '[]'); } catch { /* storage blocked */ }
   const fresh = R.shuffle(CLASSES.filter((c) => !last.includes(c.id)));
-  const pick = [...fresh, ...R.shuffle(CLASSES.filter((c) => last.includes(c.id)))].slice(0, 8).map((c) => c.id);
+  const n = unlocked().includes('picky') ? 12 : 8;
+  const pick = [...fresh, ...R.shuffle(CLASSES.filter((c) => last.includes(c.id)))].slice(0, n).map((c) => c.id);
   try { localStorage.setItem('lo_lastClasses', JSON.stringify(pick)); } catch { /* storage blocked */ }
   return pick;
 }
 function startCreate(slot) {
   const classes = rollClassOffers();
-  cr = { slot, step: 'who', name: '', sex: 'm', offers: rollJobOffers(), job: null, perks: [], race: 'human', classes, cls: classes[0] };
+  cr = { slot, step: 'who', name: '', sex: 'm', offers: rollJobOffers(), job: null, perks: [], race: 'human', classes, cls: classes[0], sponsor: bestSponsor() };
   renderCreate();
 }
 // Random names come from names.js (tens of thousands of combos, recent picks avoided).
@@ -554,6 +613,8 @@ function renderCreate() {
   const preview = heroSprite(r, c, 'down', 0, cr.sex).toDataURL();
   if (cr.step === 'who') {
     showOverlay(`
+      <button class="btn gold" data-act="quick">⚡ QUICK START</button>
+      <p class="muted" style="font-size:14px; margin-top:-4px; text-align:center">Skip setup. BOOKIE picks a good hero for you and you go straight in.</p>
       <h2>WHO WERE YOU?</h2>
       <p class="muted">Before the world started ending, you were just a regular person.</p>
       <div class="preview"><img src="${preview}" alt=""><div style="flex:1">
@@ -595,7 +656,7 @@ function renderCreate() {
     const sch = (x) => x.cannot && x.cannot.length ? `No ${x.cannot.map((k) => SCHOOL_NAMES[k]).join(', ')}` : 'Any spell';
     showOverlay(`
       <h2>PICK A CLASS</h2>
-      <p class="muted" style="font-size:14px">These 8 classes are open to you this run.</p>
+      <p class="muted" style="font-size:14px">These ${cr.classes.length} classes are open to you this run.</p>
       <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)} ${esc(c.name)}</b></p><p class="muted" style="font-size:15px">${esc(c.desc)}</p>
         <p style="font-size:15px"><b style="color:var(--gold)">${esc(c.skill.name)}</b> (${c.skill.mp} MP): ${esc(c.skill.desc)}</p>
         <p style="font-size:14px;color:#ff8a8a">${esc(cannotText(c))}</p>
@@ -611,11 +672,22 @@ function renderCreate() {
         <p class="muted" style="font-size:15px">${cr.sex === 'f' ? 'Female' : 'Male'} ${esc(r.name)} ${esc(c.name)}, former ${esc(j.name.toLowerCase())}</p>
         <p class="muted" style="font-size:14px">${cr.perks.map((p) => esc(PERKS[p].name)).join(' + ')}</p>
         <p style="color:var(--gold); font-size:15px">Starting odds ${oddsStart(r.odds, c.odds)} to 1</p></div></div>
+      ${backerPickHtml()}
       <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${r.odds + c.odds >= 20 ? 'A long shot! The Patrons love a long shot. Mostly to watch it fail.' : 'A safe pick. Boring, but the Patrons respect a sure thing.'}</p></div>
       <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn red" data-act="begin">ENTER FLOOR 1</button></div>`);
   }
 }
+// Unlocked starting bonuses. Locked ones show what to do to earn them.
+function backerPickHtml() {
+  const have = unlocked();
+  const open = BACKERS.filter((b) => have.includes(b.id));
+  const locked = BACKERS.filter((b) => !have.includes(b.id));
+  return `<div class="row-between"><h2>PICK A BACKER</h2><span class="muted" style="font-size:14px">${open.length - 1} of ${BACKERS.length - 1} unlocked</span></div>
+    <div class="cards">${open.map((b) => `<button class="card ${cr.sponsor === b.id ? 'sel' : ''}" data-act="backer" data-id="${b.id}"><span class="nm">${cr.sponsor === b.id ? '✓ ' : ''}${esc(b.name)}</span><span class="ds">${esc(b.desc)}</span></button>`).join('')}
+    ${locked.map((b) => `<div class="card locked"><span class="nm">🔒 ${esc(b.name)}</span><span class="ds">${esc(b.how)}</span></div>`).join('')}</div>`;
+}
 Object.assign(overlayHandlers, {
+  backer: (_, b) => { cr.sponsor = b.dataset.id; renderCreate(); },
   perk: (_, b) => {
     const id = b.dataset.id;
     if (cr.perks.includes(id)) cr.perks = cr.perks.filter((x) => x !== id);
@@ -634,7 +706,23 @@ Object.assign(overlayHandlers, {
     // Going back from the race step skips the story screen.
     cr.step = CREATE_STEPS[cr.step === 'race' ? 1 : at - 1]; renderCreate();
   },
-  begin: () => newGame(cr.slot, cr.name.trim().slice(0, 14), cr.job, cr.race, cr.cls, false, cr.perks, cr.sex),
+  begin: () => newGame(cr.slot, cr.name.trim().slice(0, 14), cr.job, cr.race, cr.cls, false, cr.perks, cr.sex, cr.sponsor),
+  // Quick Start: random name (unless you typed one), job, enhancements, and a beginner friendly race and class.
+  quick: () => {
+    const input = $('nm');
+    if (input) cr.name = input.value;
+    if (!cr.name.trim()) cr.name = randomName(cr.sex);
+    const o = R.pick(cr.offers);
+    cr.job = o.job; cr.perks = R.shuffle(o.perks).slice(0, 2);
+    // Safer picks: races and classes with the shortest odds are the sturdiest.
+    const safeRaces = RACES.filter((x) => x.odds <= 10);
+    cr.race = R.pick(safeRaces.length ? safeRaces : RACES).id;
+    const offered = cr.classes.map((id) => byId(CLASSES, id)).sort((a, b) => a.odds - b.odds);
+    cr.cls = R.pick(offered.slice(0, Math.max(1, Math.ceil(offered.length / 2)))).id;
+    cr.sponsor = bestSponsor();
+    countEvent('quick-start');
+    overlayHandlers.begin();
+  },
 });
 
 // ---------- Hints and BOOKIE's camera booths ----------
@@ -1768,6 +1856,11 @@ function enterMap(fresh) {
     bookie('Welcome back, ' + G.name + '. The cameras never stopped rolling.');
   }
   if (G.upgNote) { say(`<b>${esc(G.upgNote)}</b>`); G.upgNote = ''; }
+  flushUnlockNotes();
+  if (!FL.tutorial && !G.skullTip) {
+    G.skullTip = true;
+    say('<b>Tip:</b> the little skull over each mob shows how dangerous it is for you right now. <span style="color:#6bbf59">Green</span> is easy, <span style="color:#f5c542">yellow</span> is risky, <span style="color:#ff4f5e">red</span> means heal up or stay away.');
+  }
   if (!FL.tutorial && !questState().intro) {
     G.q.intro = true;
     bookie('People in the safe rooms have QUESTS for you. Look for a gold ! over their heads. Tap Quests at the bottom to track them.');
@@ -1995,7 +2088,7 @@ function recordPlay() {
   const add = statsAcc; statsAcc = 0;
   trackPlay(G, add, () => ({
     name: G.name, sex: G.sex, race: race().name, cls: cls().name, job: job().name, lvl: G.lvl,
-    where: G.floor === 0 ? 'Tutorial' : `Floor ${G.floor}${FL.stages && G.pos ? ', stage ' + (stageAt(FL, G.pos.x) + 1) + ' of ' + FL.stages.length : ''}${G.cleared ? ' (cleared)' : ''}`,
+    where: (G.daily ? `DAILY RUN ${G.daily} (score ${dailyScore()}) · ` : '') + (G.encore ? 'ENCORE · ' : '') + ((G.bets || []).length ? `${G.bets.length} bets · ` : '') + (G.floor === 0 ? 'Tutorial' : `Floor ${G.floor}${FL.stages && G.pos ? ', stage ' + (stageAt(FL, G.pos.x) + 1) + ' of ' + FL.stages.length : ''}${G.cleared ? ' (cleared)' : ''}`),
     deaths: G.deaths, kills: G.kills, spared: G.spared, boxes: G.boxesOpened, tokens: G.tokens, floor: G.floor,
     hp: Math.round(G.hp), maxHp: stats().maxHp, odds: oddsText(), cleared: !!G.cleared,
     status: G.hp <= 0 ? 'Down (reloading)' : mode === 'battle' || B ? 'In a fight' : FL.tutorial ? 'In the tutorial' : 'Exploring',
@@ -2104,6 +2197,8 @@ function indexObjects() {
   for (const b of FL.beds || []) objIndex.set(key(b), 'bed');
   for (const g of FL.questGivers || []) objIndex.set(key(g), { qgiver: g });
   for (const b of FL.bosses) if (!G.bossesDead.includes(b.id)) objIndex.set(key(b), b);
+  if (G.encore && G.encoreBoss && !G.encoreBossDead) objIndex.set(key(G.encoreBoss), G.encoreBoss);
+  indexExtras();
   for (const c of FL.chests) if (!G.opened.includes(c.id)) objIndex.set(key(c), c);
   for (const g of FL.gates || []) if (!G.killed.includes(g.keeper)) objIndex.set(key(g), g);
 }
@@ -2155,6 +2250,8 @@ function useStairs() {
     return;
   }
   G.cleared = true;
+  payBets();
+  if (G.daily && G.floor >= LAST_FLOOR) { save(); return endDaily('You cleared every floor there is!', true); }
   save();
   showFloorClear();
 }
@@ -2245,9 +2342,11 @@ function interact(obj) {
   if (obj === 'doc') return talkDoc();
   if (obj === 'booth') return boothMenu(lastObjAt, true);
   if (obj === 'bench') return openBench();
-  if (obj === 'shop') return openShop();
-  if (obj === 'bed') return sleepInBed();
+  if (obj === 'shop') return betOn('noshop') ? bookie('Penny\'s shop is shuttered. You bet on Shop Closed, remember? The Patrons are watching you starve.') : openShop();
+  if (obj === 'bed') return betOn('nobed') ? bookie('The bed is gone. Someone bet on No Naps. That someone was you.') : sleepInBed();
   if (obj.qgiver) return openQuestGiver(obj.qgiver);
+  if (obj.surprise) return openSurprise(obj.surprise);
+  if (obj.rival) return meetRival(obj.rival);
   if (obj.type && BOSSES[obj.type]) {
     const d = BOSSES[obj.type];
     return ask(`${d.name} blocks your way. ${d.intro}`, [
@@ -2637,6 +2736,7 @@ function noNeed(id) {
   return !(heals && G.hp < s.maxHp) && !(mana && G.mp < s.maxMp);
 }
 function potionWait(id) {
+  if (B && ITEMS[id].type === 'potion' && betOn('nopotion') && B.enemies.some((e) => e.boss)) return 'Dry Bosses bet';
   if (noNeed(id)) return ITEMS[id].mana && !ITEMS[id].heal ? 'MP full' : 'HP full';
   if (!cooled(id)) return '';
   return G.potionCd > 0 ? `Ready in ${Math.ceil(G.potionCd)}s` : '';
@@ -2735,7 +2835,9 @@ function openMenu(force = false) {
     <p><b>${esc(race().name)}:</b> ${esc(race().desc)}</p>
     ${FL.tutorial ? '' : `<p>${FL.stages ? `<b>Stage:</b> ${stageAt(FL, G.pos.x) + 1} of ${FL.stages.length}. ` : ''}<b>Bosses left:</b> ${bossesLeft} of ${FL.bosses.length}. <b>Floor rule:</b> ${esc(FL.rule.name)}. ${esc(FL.rule.text)}</p>`}
     <p>${G.doc.met ? esc(docWords) : FL.tutorial ? 'You will meet people on the real floors.' : 'You have not met anyone yet. Doc works in the safe room closest to the start.'}</p>
-    <p class="muted">The game saves when you walk into a safe room or use a camera booth.</p>
+    ${activeBetsHtml()}
+    ${G.daily ? `<p><b>Daily Run ${esc(G.daily)}:</b> one life. Score so far <b style="color:var(--gold)">${dailyScore()}</b>.</p>` : ''}
+    <p class="muted">The game saves after every fight you win and when you walk into a safe room.</p>
     <button class="btn green" data-act="closebag">RESUME</button>
     ${FL.tutorial ? '<button class="btn" data-act="skiptut">SKIP THE TUTORIAL</button>' : ''}
     <button class="btn purple" data-act="suggest">SUGGESTIONS BOX</button>
@@ -2821,9 +2923,12 @@ function makeEnemy(member, i, depth = 0) {
   e.healer = !!base.healer; e.poisonHit = base.poison || 0;
   e.rally = !!base.rally; e.bleedHit = base.bleed || 0; e.fineHit = base.fine || 0; e.stealHit = base.steal || 0;
   if (member.tutorial) { e.hp = 9; e.atk = 3; }
+  const em = enemyMods();
+  e.hp = Math.round(e.hp * em.hp); e.atk = Math.round(e.atk * em.atk);
+  if (member.champ) { e.hp = Math.round(e.hp * 1.5); e.atk = Math.round(e.atk * 1.15); e.xp *= 2; }
   e.maxHp = e.hp;
   const label = e.traits.map((t) => TRAITS[t].name).join(' ');
-  e.full = (e.elite ? 'Elite ' : '') + (label ? label + ' ' : '') + e.name;
+  e.full = (member.champ && e.elite ? 'Champion ' : e.elite ? 'Elite ' : '') + (label ? label + ' ' : '') + e.name;
   return e;
 }
 
@@ -2837,13 +2942,22 @@ function startBattle(mob) {
   if (mob.respawn) for (const e of enemies) e.respawn = true;
   beginBattle(enemies, mob);
   say(`<b>Fight!</b> ${esc(enemies.map((e) => e.full).join(', '))}`);
-  if (mob.elite) bookie('An elite! Somebody up there just doubled their bet against you.');
+  if (mob.champ) bookie('A PATRON\'S CHAMPION! Beat it in 6 turns or less and the Patron pays double.');
+  else if (mob.goons) bookie(`${G.rival.name} hired some muscle. The Patrons love a grudge match.`);
+  else if (mob.trap) bookie('It was a TRAP! The chest was bait. Win and the gold box is yours.');
+  else if (mob.elite) bookie('An elite! Somebody up there just doubled their bet against you.');
   tut('battle');
 }
 function startBossBattle(b) {
   const d = BOSSES[b.type];
   // Bosses are built for their floor and don't grow with your level: about 10 to 14 turns, and you'll need to heal.
   const e = { id: 0, name: d.name, full: d.name, sprite: d.sprite, atkKey: b.type, bossId: b.id, bossType: b.type, hp: d.hp, atk: d.atk, def: d.def, spd: d.spd, xp: d.xp, tokens: d.tokens, drops: [], traits: [], boss: true, alive: true, flash: 0, slash: 0, intent: 'attack', begged: true, phase: 1, poison: 0, frozen: 0 };
+  const em = enemyMods();
+  e.hp = Math.round(e.hp * em.hp); e.atk = Math.round(e.atk * em.atk);
+  // The Encore boss: the same boss, back for a rematch and much tougher.
+  if (b.encore) { e.hp = Math.round(e.hp * 1.4); e.atk = Math.round(e.atk * 1.1); e.xp *= 2; e.name = 'Encore ' + d.name.replace(/^The /, ''); e.full = e.name; }
+  // A rival you helped softened this boss up before you got here.
+  if (G.rival && G.rival.assist === G.floor && !b.encore) { e.hp = Math.round(e.hp * 0.85); G.rival.assist = 0; say(`${esc(G.rival.name)} already hit it hard before you got here. It has 15% less HP!`); }
   e.maxHp = e.hp;
   beginBattle([e], null);
   bookie(d.announce);
@@ -3536,6 +3650,14 @@ function checkEnd() {
     popHero('9 LIVES', '#f5c542');
     say('<b>You land on your feet!</b> One of your nine lives is spent. 1 HP left. (Once per floor.)');
   }
+  // Second Wind (new player help): the first knockout on Floor 1 gets you back up with half your HP.
+  // Once per hero. Daily Runs are one life, so they don't get it.
+  if (G.hp <= 0 && G.floor === 1 && !G.secondWind && !G.daily) {
+    G.secondWind = true; G.hp = Math.round(stats().maxHp / 2); B.poison = 0; updateHud();
+    popHero('SECOND WIND', '#6bbf59');
+    say('<b>SECOND WIND!</b> You get back up with half your HP. (Once per hero, on Floor 1.)');
+    bookie('Nobody stays down on their first night. The Patrons paid for a second take.');
+  }
   if (G.hp <= 0) { G.hp = 0; updateHud(); const fight = B; if (!fight.down) { fight.down = true; setTimeout(() => { if (B === fight) die('You were knocked out on live TV.'); }, 700); } B.phase = 'busy'; renderBattleControls(); return true; }
   if (alive().length) return false;
   victory();
@@ -3546,6 +3668,7 @@ function checkEnd() {
 function xpFor(e) {
   let x = e.xp;
   if (hasPerk('learner')) x *= 1.25;
+  if (G.backer === 'encore') x *= 1.1;
   const p = stats().xpPct;
   if (p) x *= 1 + p / 100;
   return Math.round(x);
@@ -3560,6 +3683,9 @@ function victory() {
   const [l0, l1] = fd().lvl, expect = l0 + (l1 - l0) * (B.depth || 0);
   const over = G.lvl - expect;
   let xpMult = over >= 6 ? 0.1 : over >= 4 ? 0.25 : over >= 2 ? 0.5 : 1;
+  // Encore and Patron Bets: tougher mobs pay more.
+  if (G.encore) xpMult = Math.max(0.5, xpMult) * 1.25;
+  xpMult *= 1 + 0.1 * (G.bets || []).length;
   if (FL.rule.id === 'rushhour') xpMult *= 1.25;
   const deep = G.floor >= 2 || G.lvl >= 5;
   for (const e of B.enemies) {
@@ -3574,10 +3700,33 @@ function victory() {
     if (R.chance(0.03 + scav / 2)) drops.push(deep && R.chance(0.3) ? 'box_silver' : 'box_rusty');
     if (R.chance(0.35 + scav)) drops.push(R.pick(['j_wire', 'j_token', 'j_feather', 'j_jelly', 'j_tail', 'j_scrap', 'j_dust']));
     if (e.elite) { drops.push(deep ? 'box_gold' : 'box_silver', rollLoot(deep ? 'box_gold' : 'box_silver').items[0][0]); achieve('elite'); tag('brave'); }
+    if (G.encore && !e.boss && R.chance(0.08)) drops.push(R.chance(0.25) ? 'box_gold' : 'box_silver');
+  }
+  tokens = Math.round(tokens * (1 + 0.1 * (G.bets || []).length) * (G.encore ? 1.25 : 1));
+  if (B.mob && B.mob.trap) { drops.push('box_gold'); G.opened.push(B.mob.trap); objIndex.delete(B.mob.x + ',' + B.mob.y); }
+  if (B.mob && B.mob.goons) {
+    const back = Math.round((B.mob.took || 0) * 1.5);
+    tokens += back;
+    G.rival.rel += 1; rivalMem('beatgoons');
+    achieve('rivalfoe');
+    say(`<span class="good">You beat ${esc(G.rival.name)}'s hired muscle!</span> You get back ${back} tokens.`);
+  }
+  // Surprise room champion: win fast for the big prize.
+  if (B.mob && B.mob.champ) {
+    const fast = B.turn <= 6;
+    drops.push(fast ? 'box_gold' : 'box_silver');
+    if (fast) { drops.push('box_gold'); addHype(2); }
+    say(fast ? `<span class="good">Beaten in ${B.turn} turns! The Patron pays double: 2 gold boxes.</span>` : `Beaten in ${B.turn} turns. Too slow for the bonus, but here's a silver box.`);
   }
   const boss = B.enemies.find((e) => e.boss);
   say('<span class="good">Victory!</span>');
-  if (boss) {
+  if (boss && boss.bossId === 'eb') {
+    G.encoreBossDead = true; G.encoreWins = (G.encoreWins || 0) + 1;
+    objIndex.delete(key(G.encoreBoss));
+    drops.push('box_gold', 'box_gold', tierId(BOSSES[boss.bossType].drop || 'box_silver'));
+    shiftOdds(0.9); tag('brave'); achieve('encore'); setFlag('encoreWin');
+    bookie('THE ENCORE IS OVER! The Patrons are throwing money at the screen.');
+  } else if (boss) {
     G.bossesDead.push(boss.bossId);
     objIndex.delete(key(FL.bosses.find((b) => b.id === boss.bossId)));
     drops.push('box_gold', tierId(BOSSES[boss.bossType].drop || 'box_silver'));
@@ -3596,6 +3745,7 @@ function victory() {
   // Parking fines: win and the meters spill half of what they took back to you.
   if (B.fines) { const back = Math.floor(B.fines / 2); tokens += back; if (back) say(`The meters pop open. You get <b>${back}</b> of your ${B.fines} fined tokens back.`); }
   if (hasPerk('learner')) xp = Math.round(xp * 1.25);
+  if (G.backer === 'encore') xp = Math.round(xp * 1.1);
   if (s.xpPct) xp = Math.round(xp * (1 + s.xpPct / 100));
   if (hasPerk('firstaid') && G.hp > 0) G.hp = Math.min(s.maxHp, G.hp + 4);
   G.tokens += tokens;
@@ -3608,7 +3758,8 @@ function victory() {
   for (const id of B.stolen) { addItem(id, 1, true); say(`You got your ${esc(ITEMS[id].name)} back.`); }
   gainXp(xp);
   if (B.mob) {
-    if (B.mob.id[0] === 'm' || B.mob.id[0] === 't' || B.mob.id[0] === 'g') G.killed.push(B.mob.id);
+    if ('mtgp'.includes(B.mob.id[0])) G.killed.push(B.mob.id);
+    if (B.mob.surprise) { G.opened.push(B.mob.surprise); objIndex.delete(B.mob.x + ',' + B.mob.y); }
     if (B.mob.gate !== undefined) {
       indexObjects();
       say(`<span class="good">The gate to Stage ${B.mob.gate + 2} swings open!</span>`);
@@ -3620,10 +3771,14 @@ function victory() {
   updateHud();
   B.phase = 'end';
   renderBattleControls();
+  // Save after every win (new player help), so a death only costs the fight you lost.
+  if (!FL.tutorial) saveSoon();
 }
 
 // XP needed for the next level. Steeper than before (was level x 20): playtesters hit level 11 on floor 1.
-function xpNeed(lvl) { return Math.round(20 * Math.pow(lvl, 1.4)); }
+// Levels 1 to 3 come quicker (new player help), so a new hero feels stronger in the first few minutes.
+const EARLY_XP = { 1: 0.6, 2: 0.6, 3: 0.75 };
+function xpNeed(lvl) { return Math.round(20 * Math.pow(lvl, 1.4) * (EARLY_XP[lvl] || 1)); }
 function gainXp(n) {
   G.xp += n;
   while (G.xp >= xpNeed(G.lvl)) {
@@ -3649,6 +3804,7 @@ function endBattleReturn() {
 
 // ---------- Death and floor clear ----------
 function die(reason) {
+  if (G.daily) return endDaily(reason);
   mode = 'title'; lowHpPulse();
   B = null; prompt = null;
   textbox.classList.remove('picking');
@@ -3697,13 +3853,17 @@ function showFloorClear(note = '') {
       <span>Boxes opened <b>${G.boxesOpened}</b></span><span>Deaths <b>${G.deaths}</b></span>
     </div>
     <p>${esc(G.doc.met ? docEnd : 'You never met Doc. Maybe next time.')}</p>
+    ${G.rival && G.rival.met ? `<p>${esc(rivalEndLine())}</p>` : ''}
+    ${G.betNote ? `<p class="note good">${G.betNote}</p>` : ''}
     ${buybackHtml(note)}
+    ${encoreOfferHtml()}
     ${G.floor < LAST_FLOOR
     ? `<p>Next: <b style="color:var(--gold)">Floor ${G.floor + 1}, ${esc(floorDef(G.floor + 1).name)}</b>. New mobs, new bosses, and tougher everything. Your hero, items and tokens come with you.</p>
-      <button class="btn gold" data-act="downstairs">TAKE THE STAIRS TO FLOOR ${G.floor + 1}</button>
+      ${betsPickHtml()}
+      <button class="btn gold" data-act="downstairs">TAKE THE STAIRS TO FLOOR ${G.floor + 1}${(G.nextBets || []).length ? ` (${G.nextBets.length} BET${G.nextBets.length > 1 ? 'S' : ''})` : ''}</button>
       <button class="btn grey" data-act="quit">BACK TO TITLE</button>`
-    : `<p class="muted">Floor ${G.floor + 1} is coming in a future build. Try another hero in a different save slot to see a different floor, rule and Doc.</p>
-      <button class="btn" data-act="quit">BACK TO TITLE</button>`}`);
+    : `<p class="muted">Floor ${G.floor + 1} is coming in a future build. Stay for an Encore, try the Daily Run, or start another hero to see a different floor, rule and Doc.</p>
+      <button class="btn" data-act="quit">BACK TO TITLE</button>`}`, 'floorclear');
 }
 // The Patron buyback at the stairs: sell every piece of junk in one tap before going down.
 function buybackHtml(note) {
@@ -3718,8 +3878,11 @@ function buybackHtml(note) {
 // Go down to the next floor: a new map, mobs, bosses and rule. Your hero, bag, gear and tokens stay.
 function goDownstairs() {
   if (G.floor >= LAST_FLOOR || !G.cleared) return;
+  if (G.daily) G.dBank = (G.dBank || 0) + floorPts();
   G.floor++;
   G.opened = []; G.killed = []; G.bossesDead = []; G.cleared = false; G.seen = '';
+  G.encore = false; G.encoreBoss = null; G.encoreBossDead = false; G.betNote = '';
+  G.bets = (G.nextBets || []).slice(); G.nextBets = []; G.betsPaid = false;
   G.respawnT = 0; G.spawnCount = 0; G.shopBought = {}; G.boxBuys = {};
   G.guide = 0; G.safeGuide = 0; G.radar = 0; guidePath = null; safePath = null;
   buildFloor();
@@ -3728,8 +3891,379 @@ function goDownstairs() {
   if (CLASS_SWAP_FLOORS.includes(G.floor) && !G.classChanged) G.classChangeOffer = true;
   enterMap(true);
   achieve('floor' + G.floor);
+  if (G.bets.length) bookie(`Your bets are on: ${G.bets.map((id) => BETS.find((b) => b.id === id).name).join(', ')}. Clear this floor and the Patrons pay out big.`);
   save();
 }
+
+// ---------- Patron Bets ----------
+// Before each new floor you can take optional bets that make it harder. Each bet you take pays 10% more XP and
+// tokens from every fight on that floor, and a gold box, tokens and better odds when you clear it.
+const BETS = [
+  { id: 'hardhit', name: 'Heavy Hitters', desc: 'Mobs and bosses hit 25% harder.' },
+  { id: 'tough', name: 'Thick Skins', desc: 'Mobs and bosses have 30% more HP.' },
+  { id: 'nopotion', name: 'Dry Bosses', desc: 'No potions in boss fights. Food still works.' },
+  { id: 'noshop', name: 'Shop Closed', desc: "Penny's shop is closed on this floor." },
+  { id: 'nobed', name: 'No Naps', desc: "Safe room beds don't work on this floor." },
+];
+function betOn(id) { return !!G && (G.bets || []).includes(id); }
+function enemyMods() {
+  return { hp: (betOn('tough') ? 1.3 : 1) * (G.encore ? 1.35 : 1), atk: (betOn('hardhit') ? 1.25 : 1) * (G.encore ? 1.2 : 1) };
+}
+function betsPickHtml() {
+  const on = G.nextBets || [];
+  return `<h3 class="sub">PATRON BETS FOR FLOOR ${G.floor + 1} (OPTIONAL)</h3>
+    <p class="muted" style="font-size:14px; margin:0">Each bet makes the next floor harder. Each one pays <b>10% more XP and tokens</b> from every fight there, plus a <b>gold box, tokens and better odds</b> when you clear it.</p>
+    <div class="stack">${BETS.map((b) => `<button class="bet ${on.includes(b.id) ? 'on' : ''}" data-act="bet" data-id="${b.id}"><span class="box">${on.includes(b.id) ? '☑' : '☐'}</span><span><span class="nm">${esc(b.name)}</span><span class="ds">${esc(b.desc)}</span></span></button>`).join('')}</div>`;
+}
+function activeBetsHtml() {
+  const list = (G.bets || []).map((id) => BETS.find((b) => b.id === id)).filter(Boolean);
+  const enc = G.encore ? '<p><b style="color:var(--pink)">ENCORE:</b> mobs have 35% more HP and hit 20% harder, and pay more. The Encore boss waits by the stairs.</p>' : '';
+  return enc + (list.length ? `<p><b style="color:var(--pink)">Patron Bets on:</b> ${list.map((b) => `${esc(b.name)} (${esc(b.desc)})`).join(' ')}</p>` : '');
+}
+// Paid once, when you reach the stairs with both bosses down.
+function payBets() {
+  const n = (G.bets || []).length;
+  if (!n || G.betsPaid) return;
+  G.betsPaid = true;
+  const t = Math.round(60 * fsize() * n);
+  addItem('box_gold', n, true);
+  G.tokens += t;
+  shiftOdds(Math.pow(0.92, n));
+  setFlag('betWin');
+  G.betNote = `PATRON BETS PAID! You won ${n} bet${n > 1 ? 's' : ''}: +${n} gold box${n > 1 ? 'es' : ''}, +${t} tokens, and your odds got better.`;
+}
+
+// ---------- Encore ----------
+// After both bosses are down you can stay on the floor for an Encore: every mob comes back tougher and pays more,
+// and a much tougher Encore boss waits by the stairs. Take the stairs whenever you want.
+function encoreOfferHtml() {
+  if (G.encore) return G.encoreBossDead ? '<p class="muted">You already beat this floor\'s Encore boss.</p>' : '';
+  return `<div class="item"><div class="txt"><span class="nm" style="color:var(--pink)">STAY FOR AN ENCORE</span>
+    <span class="ds">Stay on this floor. Every mob comes back 35% tougher and pays more XP, tokens and boxes. A tougher Encore boss waits by the stairs with 2 gold boxes.</span></div>
+    <button class="act gold" data-act="encore">Encore!</button></div>`;
+}
+function startEncore() {
+  const b1 = FL.bosses[0];
+  G.cleared = false; G.encore = true; G.encoreBossDead = false;
+  G.encoreBoss = { id: 'eb', type: R.pick(fd().bosses), x: b1.x, y: b1.y, encore: true };
+  // Room mobs come back. Gatekeepers stay beaten so the gates stay open.
+  G.killed = G.killed.filter((id) => id[0] === 'g');
+  G.respawnT = 0;
+  buildFloor();
+  enterMap(false);
+  spotGrace = 4;
+  bookie(`ENCORE! The Patrons want more. Every mob is back and angrier, and ${BOSSES[G.encoreBoss.type].name.replace(/^The /, 'the ')} is back by the stairs for a rematch.`);
+  save();
+}
+
+// ---------- Daily Run ----------
+// Same floor and same hero for everyone on the same day, one life. Your best score is kept in the Hall of Fame.
+function dailyTitleHtml() {
+  const day = todayKey();
+  const cur = readSlot('daily');
+  const best = dailyBest(day);
+  const live = cur && cur.daily === day;
+  return `<button class="btn purple" data-act="daily">${live ? 'CONTINUE TODAY\'S DAILY RUN' : 'DAILY RUN: ' + esc(day)}</button>
+    <span class="muted" style="font-size:13px; text-align:center">Same floor and hero for everyone today. One life.${best ? ` Your best today: <b style="color:var(--gold)">${best.score}</b>.` : ''}</span>`;
+}
+function floorPts() { return (G.killed || []).filter((id) => id[0] === 'g').length * 30 + (G.bossesDead || []).length * 150 + (G.cleared ? 300 : 0); }
+function dailyScore() { return (G.kills || 0) * 2 + (G.lvl || 1) * 10 + (G.dBank || 0) + floorPts(); }
+function dailyHero(day) {
+  const rng = makeRng(dailySeed(day) ^ 0x5bd1e995);
+  const safeRaces = RACES.filter((x) => x.odds <= 12);
+  const r = rng.pick(safeRaces), c = rng.pick(CLASSES), j = rng.pick(JOBS);
+  const perks = rng.shuffle(j.perks).slice(0, 2);
+  const sex = rng.chance(0.5) ? 'm' : 'f';
+  return { race: r.id, cls: c.id, job: j.id, perks, sex, name: 'Daily ' + r.name.split(' ')[0] };
+}
+function startDaily() {
+  const day = todayKey();
+  const cur = readSlot('daily');
+  if (cur && cur.daily === day) {
+    if (!loadSlot('daily')) return showTitle();
+    if (G.cleared) return showFloorClear();
+    return enterMap(false);
+  }
+  // A run left over from another day ends now with the score it had.
+  if (cur && cur.daily) { recordDaily(cur.daily, { score: cur.dScoreLast || 0, floor: cur.floor, lvl: cur.lvl, kills: cur.kills, name: cur.name }); deleteSlot('daily'); }
+  const h = dailyHero(day);
+  newGame('daily', h.name, h.job, h.race, h.cls, false, h.perks, h.sex, 'none', { seed: dailySeed(day), daily: day });
+  bookie(`It's the DAILY RUN for ${day}! Everyone gets this same floor and this same ${race().name} ${cls().name}. One life. Make it count.`);
+}
+function endDaily(reason, won = false) {
+  clearTimeout(saveTimer);
+  const day = G.daily, score = dailyScore();
+  const entry = { score, floor: G.floor, lvl: G.lvl, kills: G.kills, name: G.name, race: race().name, cls: cls().name };
+  const before = dailyBest(day);
+  recordDaily(day, entry);
+  if (score >= 500) setFlag('daily500');
+  recordHof();
+  try { recordPlay(); } catch { /* stats are optional */ }
+  deleteSlot('daily');
+  mode = 'title'; lowHpPulse();
+  B = null; prompt = null;
+  textbox.classList.remove('picking');
+  spotted = null; moveHeld = null; walk = null; keysDown = [];
+  controls.innerHTML = '';
+  const best = dailyBest(day);
+  showOverlay(`
+    <p class="banner ${won ? 'gold' : 'red'}" style="margin-top:32px">${won ? 'DAILY RUN BEATEN!' : 'DAILY RUN OVER'}</p>
+    <p style="text-align:center">${esc(reason)}</p>
+    <p class="banner gold" style="font-size:22px">SCORE ${score}</p>
+    <div class="stat-list">
+      <span>Floor <b>${G.floor}</b></span><span>Level <b>${G.lvl}</b></span>
+      <span>Kills <b>${G.kills}</b></span><span>Best today <b>${best ? best.score : score}</b></span>
+    </div>
+    <p class="muted" style="font-size:14px">Score: 2 per kill, 10 per level, 30 per gate opened, 150 per boss, 300 per floor cleared.${!before || score > before.score ? ' <b style="color:var(--gold)">New best for today!</b>' : ''}</p>
+    <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${won ? 'You beat the whole show. Tomorrow the Patrons pick a new floor.' : 'That is a wrap for today. Same floor, same hero, until midnight. Want another try?'}</p></div>
+    <button class="btn purple" data-act="daily">TRY TODAY'S RUN AGAIN</button>
+    <button class="btn" data-act="hof">HALL OF FAME</button>
+    <button class="btn grey" data-act="quit">BACK TO TITLE</button>`);
+}
+
+// ---------- Surprise rooms ----------
+// One room per stage holds something odd: a Patron slot machine, a wandering merchant, a trapped gold chest,
+// or a Patron's Champion (beat it fast for a big prize). Placed in dungeon.js.
+const MERCHANTS = ['Rollo', 'Old Fen', 'Lucky Sue', 'Mister Pockets', 'Grandma Tusk'];
+function indexExtras() {
+  if (!FL || FL.tutorial) return;
+  for (const sp of FL.surprises || []) if (sp.kind !== 'champ' && !G.opened.includes(sp.id)) objIndex.set(key(sp), { surprise: sp });
+  for (const rv of FL.rivalSpots || []) if (!G.opened.includes(rv.id)) objIndex.set(key(rv), { rival: rv });
+}
+function drawExtras(camX, camY, onScreen, bob, draw) {
+  if (!FL || FL.tutorial) return;
+  for (const sp of FL.surprises || []) {
+    if (sp.kind === 'champ' || G.opened.includes(sp.id) || !onScreen(sp) || !seen(sp.x, sp.y)) continue;
+    const x = sp.x * 16 - camX, y = sp.y * 16 - camY;
+    if (sp.kind === 'trap') { draw(boxSprite('box_gold'), sp.x * 16, sp.y * 16); continue; }
+    if (sp.kind === 'merchant') { shadow(x, y); draw(npcSprite('merchant', { h: '#c49af0', b: '#b8693a', B: '#f5c542', o: '#5b3a29' }), sp.x * 16, sp.y * 16, bob); drawMark(x + 6, y - 9 + bob, '?', '#4fd8e8'); continue; }
+    // Patron slot machine
+    ctx.fillStyle = '#1a1426'; ctx.fillRect(x + 2, y, 12, 16);
+    ctx.fillStyle = '#c8334a'; ctx.fillRect(x + 3, y + 1, 10, 14);
+    ctx.fillStyle = '#fff6e0'; ctx.fillRect(x + 4, y + 4, 8, 4);
+    ctx.fillStyle = (frame >> 3) % 2 ? '#f5c542' : '#ff5fa2'; ctx.fillRect(x + 5, y + 5, 2, 2); ctx.fillRect(x + 9, y + 5, 2, 2);
+    ctx.fillStyle = '#f5c542'; ctx.fillRect(x + 4, y + 10, 8, 2); ctx.fillRect(x + 13, y + 3, 2, 5);
+  }
+  for (const rv of FL.rivalSpots || []) {
+    if (G.opened.includes(rv.id) || !onScreen(rv) || !seen(rv.x, rv.y)) continue;
+    const r = rivalInfo();
+    shadow(rv.x * 16 - camX, rv.y * 16 - camY);
+    draw(heroSprite(byId(RACES, r.race), byId(CLASSES, r.cls), 'down', 0, r.sex), rv.x * 16, rv.y * 16, bob);
+    drawMark(rv.x * 16 - camX + 6, rv.y * 16 - camY - 9 + bob, '!', '#ff5fa2');
+  }
+}
+function surpriseDone(sp) { if (!G.opened.includes(sp.id)) G.opened.push(sp.id); objIndex.delete(key(sp)); saveSoon(); }
+function openSurprise(sp) {
+  achieve('surprise');
+  questEvent('surprise');
+  if (sp.kind === 'gamble') return slotMachine(sp);
+  if (sp.kind === 'merchant') return merchant(sp);
+  if (sp.kind === 'trap') {
+    ask('A shiny gold chest, sitting all alone. Nobody leaves gold lying around down here...', [
+      { label: 'Open it anyway', color: 'red', fn: () => {
+        const grp = makeGroup(R, FL.mobTypes || fd().mobs, Object.keys(TRAITS), Math.min(1, sp.depth + 0.1), true);
+        startBattle({ id: 'st' + sp.stage, x: sp.x, y: sp.y, depth: sp.depth, trap: sp.id, ...grp });
+      } },
+      { label: 'Leave it', color: 'grey' },
+    ]);
+  }
+}
+function slotMachine(sp) {
+  G.slotPulls = G.slotPulls || {};
+  const pulls = G.slotPulls[sp.id] || 0;
+  const cost = Math.round(15 * fsize());
+  ask(`A Patron slot machine. ${cost} tokens a pull. It looks like it has ${3 - pulls} pull${3 - pulls === 1 ? '' : 's'} left in it.`, [
+    { label: `Pull (${cost} tokens)`, color: 'gold', disabled: G.tokens < cost, fn: () => {
+      G.tokens -= cost;
+      G.slotPulls[sp.id] = pulls + 1;
+      const r = R.next();
+      if (r < 0.35) bookie('Nothing! The house always wins. Especially this house.');
+      else if (r < 0.65) { G.tokens += cost * 2; say(`<span class="good">Ding ding!</span> +${cost * 2} tokens.`); }
+      else if (r < 0.85) { say('<span class="good">Cherries!</span>'); addItem('potion_heal', 2); }
+      else if (r < 0.97) { say('<span class="good">Three bells!</span>'); addItem('box_silver'); }
+      else { say('<span class="good">JACKPOT!</span>'); addItem('box_gold'); addHype(2); bookie('JACKPOT! The Patrons are furious. Love it.'); }
+      if (G.slotPulls[sp.id] >= 3) { say('The machine sparks, coughs, and dies.'); surpriseDone(sp); }
+      updateHud(); saveSoon();
+      if (G.slotPulls[sp.id] < 3) setTimeout(() => { if (canAct()) slotMachine(sp); }, 50);
+    } },
+    { label: 'Walk away', color: 'grey' },
+  ]);
+}
+function merchant(sp) {
+  const nm = MERCHANTS[(G.seed + sp.stage) % MERCHANTS.length];
+  const mats = G.order.filter((id) => ITEMS[id].type === 'junk' && !ITEMS[id].nosell && count(id) > 0 && id !== 'j_scrap');
+  const matCount = mats.reduce((a, id) => a + count(id), 0);
+  const price = Math.round(14 * fsize());
+  ask(`${nm}, a wandering merchant, opens a coat full of stuff. "One deal per customer. Choose wisely."`, [
+    { label: 'Trade 3 crafting materials for a silver box', color: 'gold', disabled: matCount < 3, fn: () => {
+      let left = 3;
+      for (const id of mats) { while (left > 0 && count(id) > 0) { removeItem(id); left--; } }
+      addItem('box_silver');
+      say(`"Pleasure doing business," says ${esc(nm)}, and vanishes into the dark.`);
+      surpriseDone(sp); updateHud();
+    } },
+    { label: `3 Health Potions for ${price} tokens`, color: 'green', disabled: G.tokens < price, fn: () => {
+      G.tokens -= price; addItem('potion_heal', 3);
+      say(`"Drink responsibly," says ${esc(nm)}, and vanishes into the dark.`);
+      surpriseDone(sp); updateHud();
+    } },
+    { label: 'Not now', color: 'grey' },
+  ]);
+}
+
+// ---------- Rival crawler ----------
+// One rival per hero, who shows up twice a floor. They remember what you did to them and act on it:
+// help them and they help you (gifts, and they soften up the next boss). Rob or ditch them and they
+// send hired muscle after you and pick your pocket. Neutral rivals ask for help again, so you can change their mind.
+function rivalInfo() {
+  if (!G.rival) {
+    const rng = makeRng(G.seed ^ 0x51ed27);
+    const sex = rng.chance(0.5) ? 'm' : 'f';
+    const pool = (n) => n[Math.floor(rng.next() * n.length)];
+    G.rival = { name: randomHeroName(sex, [G.name]).split(' ')[0], race: pool(RACES).id, cls: pool(CLASSES).id, sex, rel: 0, mem: [], met: 0, assist: 0 };
+  }
+  return G.rival;
+}
+function rivalMem(t) { const r = rivalInfo(); r.mem.push({ t, f: G.floor }); if (r.mem.length > 8) r.mem.shift(); }
+const RIVAL_PAST = {
+  helped: 'you gave me a potion when I was dying', paid: 'you tossed me tokens for Doc', robbed: 'you robbed me while I was down',
+  ignored: 'you walked right past me while I was bleeding', beatgoons: 'you flattened the muscle I sent', gift: 'I paid you back',
+  tip: 'we traded notes', snub: 'you blew me off',
+};
+function rivalPast() {
+  const r = rivalInfo();
+  const m = r.mem.filter((x) => RIVAL_PAST[x.t]).slice(-1)[0];
+  return m ? `${RIVAL_PAST[m.t]}${m.f !== G.floor ? ` back on Floor ${m.f}` : ''}` : '';
+}
+function rivalSay(t) { say(`<b style="color:var(--pink)">${esc(rivalInfo().name)}:</b> ${esc(t)}`); }
+function rivalDone(spot) { if (!G.opened.includes(spot.id)) G.opened.push(spot.id); objIndex.delete(key(spot)); saveSoon(); updateHud(); }
+function meetRival(spot) {
+  const r = rivalInfo();
+  const who = `${r.name} the ${byId(RACES, r.race).name} ${byId(CLASSES, r.cls).name}`;
+  const first = !r.met;
+  r.met++;
+  if (first || (r.rel > -2 && r.rel < 2)) {
+    // A rival in trouble. What you do here decides what they do next time.
+    const intro = first
+      ? `Another crawler! ${who} is slumped against the wall, bleeding. "Hey. You. Got anything? I'm not gonna make it."`
+      : `${r.name} again, hurt and cornered. "Look... ${rivalPast() ? 'I remember ' + rivalPast() + '. ' : ''}I could really use a hand."`;
+    const potion = ['potion_heal', 'potion_big'].find((id) => count(id) > 0);
+    const tip = Math.round(20 * fsize()), loot = Math.round(30 * fsize());
+    ask(intro, [
+      { label: potion ? `Give them a ${ITEMS[potion].name}` : 'Give a potion (you have none)', color: 'green', disabled: !potion, fn: () => {
+        removeItem(potion); r.rel += 2; rivalMem('helped'); tag('generous');
+        rivalSay('You... actually helped. I won\'t forget this.'); bookie('Aww. The Patrons hate it. Ratings are up though.');
+        rivalDone(spot);
+      } },
+      { label: `Toss them ${tip} tokens for Doc`, color: 'gold', disabled: G.tokens < tip, fn: () => {
+        G.tokens -= tip; r.rel += 1; rivalMem('paid');
+        rivalSay('Huh. Thanks. Maybe you\'re not like the others.'); rivalDone(spot);
+      } },
+      { label: `Rob them (+${loot} tokens)`, color: 'red', fn: () => {
+        G.tokens += loot; r.rel -= 3; rivalMem('robbed'); tag('greedy'); addHype(1);
+        rivalSay('You... you\'ll pay for this. I swear it.'); bookie('COLD! The Patrons are on their feet!');
+        rivalDone(spot);
+      } },
+      { label: 'Walk away', color: 'grey', fn: () => {
+        r.rel -= 1; rivalMem('ignored');
+        rivalSay('Yeah. Figures.'); rivalDone(spot);
+      } },
+    ]);
+    return;
+  }
+  if (r.rel >= 2) {
+    // An ally pays you back and goes after the next boss for you.
+    const box = G.floor >= 2 ? 'box_gold' : 'box_silver';
+    rivalSay(`There you are! ${rivalPast() ? 'I still remember ' + rivalPast() + '. ' : ''}Here, take this. And I\'ll go rough up a boss for you.`);
+    addItem(box); addItem('potion_heal', 2);
+    r.assist = G.floor; rivalMem('gift'); achieve('rivalfriend');
+    bookie(`${r.name} is helping you?! The Patrons did NOT see that coming.`);
+    rivalDone(spot);
+    return;
+  }
+  // An enemy: they pick your pocket and send hired muscle after you.
+  const took = Math.min(G.tokens, Math.round(Math.max(10 * fsize(), G.tokens * 0.1)));
+  G.tokens -= took;
+  rivalSay(`${rivalPast() ? 'Remember when ' + rivalPast() + '? ' : ''}Payback time. Get them, boys!`);
+  if (took) say(`${esc(r.name)} swipes <b>${took}</b> tokens and runs. Beat the muscle to get them back with interest.`);
+  rivalDone(spot);
+  const grp = makeGroup(R, FL.mobTypes || fd().mobs, Object.keys(TRAITS), Math.min(1, (roomAt(FL, spot.x, spot.y) || { depth: 0.3 }).depth + 0.1), true);
+  startBattle({ id: 'rg' + spot.id, x: spot.x, y: spot.y, depth: (roomAt(FL, spot.x, spot.y) || { depth: 0.3 }).depth, goons: true, took, ...grp });
+}
+function rivalEndLine() {
+  const r = rivalInfo();
+  if (r.rel >= 2) return `${r.name} catches up at the stairs and gives you a fist bump. "See you down there, partner."`;
+  if (r.rel <= -2) return `${r.name} watches you from the shadows. They are not done with you.`;
+  return `${r.name} heads for the stairs too, giving you a long look on the way.`;
+}
+
+// ---------- Hall of Fame ----------
+// Every hero you've played on this device (deleted ones too), records, unlocks and achievements.
+let hofTab = 'records';
+function showHallOfFame() {
+  const list = hofHeroes();
+  const normal = list.filter((h) => !h.daily);
+  const t = hofTotals();
+  const top = (arr, f) => arr.slice().sort((a, b) => f(b) - f(a))[0];
+  const rec = (label, h, val) => h ? `<div class="hof-row"><span>${esc(label)}<br><span class="muted" style="font-size:13px">${esc(h.name)} (${esc(h.race)} ${esc(h.cls)})</span></span><span class="r">${val}</span></div>` : '';
+  const fmtT = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`; };
+  const tabs = [['records', 'Records'], ['heroes', 'Heroes'], ['unlocks', 'Unlocks'], ['ach', 'Achievements'], ['daily', 'Daily']];
+  let body = '';
+  if (hofTab === 'records') {
+    const deep = top(normal, (h) => (h.cleared || 0) * 100 + (h.bestFloor || 0) * 10 + (h.lvl || 0) / 100);
+    body = normal.length ? `<div class="stack">
+      ${rec('Deepest run', deep, deep ? `Floor ${deep.bestFloor}${deep.cleared >= deep.bestFloor ? ' cleared' : ''}` : '')}
+      ${rec('Highest level', top(normal, (h) => h.lvl || 0), 'Level ' + (top(normal, (h) => h.lvl || 0) || {}).lvl)}
+      ${rec('Most kills', top(normal, (h) => h.kills || 0), (top(normal, (h) => h.kills || 0) || {}).kills)}
+      ${rec('Best odds', top(normal, (h) => -(h.bestOdds || 1e9)), ((top(normal, (h) => -(h.bestOdds || 1e9)) || {}).bestOdds || 0) + ' to 1')}
+      ${rec('Most loot boxes opened', top(normal, (h) => h.boxes || 0), (top(normal, (h) => h.boxes || 0) || {}).boxes)}
+      ${rec('Longest played', top(normal, (h) => h.playTime || 0), fmtT((top(normal, (h) => h.playTime || 0) || {}).playTime))}
+      </div>
+      <p class="muted" style="font-size:14px">All heroes together: <b>${t.kills}</b> kills, <b>${t.boxes}</b> boxes opened, <b>${t.quests}</b> quests done, <b>${t.bossKills}</b> bosses beaten.</p>`
+      : '<p class="muted">No heroes yet. Make one and get your name up here.</p>';
+  } else if (hofTab === 'heroes') {
+    const live = new Set(listSlots().filter(Boolean).map((x) => x.seed));
+    const sorted = normal.slice().sort((a, b) => (b.cleared || 0) - (a.cleared || 0) || (b.bestFloor || 0) - (a.bestFloor || 0) || (b.lvl || 0) - (a.lvl || 0)).slice(0, 40);
+    body = sorted.length ? `<div class="stack">${sorted.map((h) => `<div class="hof-row ${live.has(h.seed) ? '' : 'dim'}"><span><b>${esc(h.name)}</b> ${live.has(h.seed) ? '' : '<span class="muted">(retired)</span>'}<br><span class="muted" style="font-size:13px">${esc(h.race)} ${esc(h.cls)} · ${h.kills || 0} kills · ${h.deaths || 0} deaths · ${fmtT(h.playTime)}</span></span><span class="r">Floor ${h.bestFloor || 1}<br>Lv ${h.lvl}</span></div>`).join('')}</div>`
+      : '<p class="muted">No heroes yet.</p>';
+  } else if (hofTab === 'unlocks') {
+    const have = unlocked();
+    const row = (b, id) => `<div class="hof-row ${have.includes(id) ? '' : 'dim'}"><span><b>${have.includes(id) ? '✓' : '🔒'} ${esc(b.name)}</b><br><span class="muted" style="font-size:13px">${esc(b.desc)}</span></span><span class="r" style="font-size:13px; max-width:45%">${have.includes(id) ? 'Unlocked' : esc(b.how)}</span></div>`;
+    body = `<p class="muted" style="font-size:14px">Unlocks carry over to every new hero you make. Pick one backer on the last screen of making a hero.</p>
+      <div class="stack">${BACKERS.filter((b) => b.id !== 'none').map((b) => row(b, b.id)).join('')}${row(PICKY, 'picky')}</div>`;
+  } else if (hofTab === 'ach') {
+    const got = new Set();
+    for (let i = 0; i < SLOT_COUNT; i++) { const sl = readSlot(i); if (sl && sl.ach) Object.keys(sl.ach).forEach((k) => got.add(k)); }
+    for (const h of list) (h.ach || []).forEach((k) => got.add(k));
+    const all = Object.entries(ACHIEVEMENTS);
+    body = `<p class="muted" style="font-size:14px">${all.filter(([k]) => got.has(k)).length} of ${all.length} earned by your heroes.</p>
+      <div class="stack">${all.map(([k, a]) => `<div class="hof-row ${got.has(k) ? '' : 'dim'}"><span><b>${got.has(k) ? '★' : '☆'} ${esc(a.name)}</b><br><span class="muted" style="font-size:13px">${esc(a.text)}</span></span><span class="r" style="font-size:13px">${esc(ITEMS[a.reward] ? ITEMS[a.reward].name : '')}</span></div>`).join('')}</div>`;
+  } else {
+    const hist = dailyHistory();
+    body = hist.length ? `<div class="stack">${hist.map(([day, d]) => `<div class="hof-row"><span><b>${esc(day)}</b><br><span class="muted" style="font-size:13px">${esc(d.name || '')} · Floor ${d.floor} · Lv ${d.lvl} · ${d.kills} kills · ${d.tries || 1} tr${(d.tries || 1) === 1 ? 'y' : 'ies'}</span></span><span class="r">${d.score}</span></div>`).join('')}</div>`
+      : '<p class="muted">No Daily Runs yet. Try today\'s from the title screen.</p>';
+  }
+  showOverlay(`
+    <h2>HALL OF FAME</h2>
+    <div class="tabs">${tabs.map(([id, nm]) => `<button class="tab ${hofTab === id ? 'on' : ''}" data-act="hoftab" data-id="${id}">${nm}</button>`).join('')}</div>
+    ${body}
+    <button class="btn grey" data-act="hofback" style="position:sticky; bottom:0">BACK</button>`, 'hof');
+}
+
+Object.assign(overlayHandlers, {
+  bet: (_, b) => {
+    const id = b.dataset.id;
+    G.nextBets = G.nextBets || [];
+    G.nextBets = G.nextBets.includes(id) ? G.nextBets.filter((x) => x !== id) : [...G.nextBets, id];
+    save();
+    showFloorClear();
+  },
+  encore: () => startEncore(),
+  daily: () => { countEvent('daily'); startDaily(); },
+  hof: () => { hofTab = 'records'; showHallOfFame(); },
+  hoftab: (_, b) => { hofTab = b.dataset.id; showHallOfFame(); },
+  hofback: () => showTitle(),
+});
 
 // ---------- Quests ----------
 // People in the safe rooms hand out quests that teach the game (data in quests.js).
@@ -4013,6 +4547,40 @@ Object.assign(overlayHandlers, {
   qlogclose: () => { hideOverlay(); renderControls(); },
 });
 
+// ---------- Danger skulls (new player help) ----------
+// Every mob on the map wears a little skull: green = easy for you right now, yellow = risky, red = likely to knock you out.
+// It compares how long you'd take to beat the group with how hard they hit, against the HP you have right now.
+let dangerKey = '', dangerStats = null;
+function mobDanger(m) {
+  const k = `${G.lvl}|${Math.round(G.hp)}|${GEAR_SLOTS.map((sl) => G.equip[sl] || '').join(',')}|${G.floor}|${G.encore ? 1 : 0}|${(G.bets || []).join(',')}`;
+  if (k !== dangerKey) { dangerKey = k; dangerStats = stats(); }
+  if (m.dangerKey === k) return m.danger;
+  const s = dangerStats;
+  const depth = m.depth != null ? m.depth : 0;
+  const foes = m.members.map((mem, i) => makeEnemy(mem, i, depth));
+  const K = fd().defK;
+  const hpTotal = foes.reduce((a, e) => a + e.hp, 0);
+  const avgDef = foes.reduce((a, e) => a + e.def, 0) / foes.length;
+  const myHit = Math.max(1, (s.atk + 1 - avgDef) * movePow('weapon'));
+  const turns = Math.ceil(hpTotal / myHit);
+  const theirHit = foes.reduce((a, e) => a + (e.atk + 1) * K / (K + Math.max(0, s.def)) * 1.15, 0);
+  // Members drop as you win, so on average a group hits for a bit over half its full damage.
+  const taken = theirHit * turns * (foes.length > 1 ? 0.65 : 1);
+  const risk = taken / Math.max(1, G.hp);
+  m.dangerKey = k;
+  m.danger = risk < 0.4 ? 0 : risk < 0.85 ? 1 : 2;
+  return m.danger;
+}
+const SKULL = ['.###.', '#.#.#', '#####', '.#.#.'];
+const SKULL_C = ['#6bbf59', '#f5c542', '#ff4f5e'];
+function drawDangerSkull(m, x, y) {
+  if (G.floor === 0) return;
+  const d = mobDanger(m);
+  ctx.fillStyle = '#1a1426'; ctx.fillRect(x - 1, y - 1, 7, 6);
+  ctx.fillStyle = SKULL_C[d];
+  SKULL.forEach((row, ry) => { for (let rx = 0; rx < 5; rx++) if (row[rx] === '#') ctx.fillRect(x + rx, y + ry, 1, 1); });
+}
+
 // ---------- Drawing ----------
 // Each floor has its own colors (FLOORS[n].colors in data.js).
 function TILE_C() { return (G && G.floor >= 1 ? fd() : FLOORS[1]).colors; }
@@ -4097,6 +4665,12 @@ function drawMap() {
     ctx.fillStyle = '#f5c542'; ctx.fillRect(gx + 6, gy + 7, 4, 3); ctx.fillStyle = '#1a1426'; ctx.fillRect(gx + 7, gy + 8, 2, 1);
   }
   for (const b of FL.bosses) if (onScreen(b) && !G.bossesDead.includes(b.id) && seen(b.x, b.y)) draw(sprite(BOSSES[b.type].sprite), b.x * 16, b.y * 16, bob);
+  const eb = G.encore && !G.encoreBossDead && G.encoreBoss;
+  if (eb && onScreen(eb)) {
+    draw(sprite(BOSSES[eb.type].sprite), eb.x * 16, eb.y * 16, bob);
+    ctx.fillStyle = '#ff5fa2'; ctx.fillRect(eb.x * 16 - camX + 2, eb.y * 16 - camY - 3, 12, 2);
+  }
+  drawExtras(camX, camY, onScreen, bob, draw);
   // Characters are drawn back to front so nearer ones overlap farther ones, each on a soft shadow.
   const actors = [];
   const glide = 16 / (stepDur() / 1000) * mdt;
@@ -4114,6 +4688,7 @@ function drawMap() {
       draw(m.faceLeft ? flipped(img) : img, m.px, m.py, moving ? -1 : ((frame >> 5) + m.id.length) % 2);
       if (spotted && spotted.m === m) { const ex = Math.round(m.px - camX) + 6, ey = Math.round(m.py - camY) - 9; ctx.fillStyle = '#1a1426'; ctx.fillRect(ex - 1, ey - 1, 6, 10); ctx.fillStyle = '#ff5fa2'; ctx.fillRect(ex, ey, 4, 5); ctx.fillRect(ex, ey + 6, 4, 2); }
       if (m.elite) { ctx.fillStyle = '#f5c542'; ctx.fillRect(Math.round(m.px - camX) + 6, Math.round(m.py - camY) - 2, 4, 2); }
+      drawDangerSkull(m, Math.round(m.px - camX) - 2, Math.round(m.py - camY) - 3);
       if (m.members.length > 1) { ctx.fillStyle = '#1a1426'; ctx.fillRect(Math.round(m.px - camX) + 10, Math.round(m.py - camY), 7, 7); ctx.fillStyle = '#ff5fa2'; ctx.font = '7px monospace'; ctx.fillText('' + m.members.length, Math.round(m.px - camX) + 11, Math.round(m.py - camY) + 6); }
     } });
   }
@@ -4457,4 +5032,4 @@ Object.assign(overlayHandlers, {
 flushStats();
 
 // Test hook for automated playtests only: open the game with ?debug to reach these from the browser console.
-if (location.search.includes('debug')) window.__LO = { G: () => G, FL: () => FL, B: () => B, startBattle, startBossBattle, doPlayer, stats, shopStock, priceOf, upgCost, canUpgrade, gearStats, save, makeEnemy, newGame, goDownstairs, gainXp, consume, enemyTurn, victory, shiftOdds, minOdds, loadSlot, addHype, openShop, openQuestGiver, openQuestLog, questEvent, openBench, renderBench, setBenchTab: (t) => { benchTab = t; }, enterMap, interact, tryStep, renderQuestGiver };
+if (location.search.includes('debug')) window.__LO = { G: () => G, FL: () => FL, B: () => B, startBattle, startBossBattle, doPlayer, stats, shopStock, priceOf, upgCost, canUpgrade, gearStats, save, makeEnemy, newGame, goDownstairs, gainXp, consume, enemyTurn, victory, shiftOdds, minOdds, loadSlot, addHype, openShop, openQuestGiver, openQuestLog, questEvent, openBench, renderBench, setBenchTab: (t) => { benchTab = t; }, enterMap, interact, tryStep, renderQuestGiver, startEncore, payBets, showFloorClear, useStairs, meetRival, openSurprise, mobDanger, endDaily, startDaily, showHallOfFame, checkEnd, xpNeed, indexObjects, mobsLive: () => mobsLive, prompt: () => prompt, die, startDailyHero: dailyHero, dailyScore, rivalInfo };
