@@ -33,6 +33,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 #hp-text { margin-right: 6px; }
 .hud-sub { justify-content: space-between; font-size: 14px; color: var(--muted); }
 .hud-sub b { color: var(--paper); font-weight: 600; }
+/* NEXT STEP guide bar (playtest): one line with an arrow that says what to do next. Tap it for a tip. */
+.hud-next { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 5px 8px; background: #2a2140; border: 2px solid var(--gold, #f5c542); color: var(--paper, #fff6e0); font: inherit; font-size: 14px; line-height: 1.2; text-align: left; cursor: pointer; }
+.hud-next[hidden] { display: none; }
+.hud-next .nx-label { font-family: 'Press Start 2P', monospace; font-size: 9px; color: var(--gold, #f5c542); flex: none; }
+.hud-next .nx-arrow { font-size: 20px; line-height: 1; color: var(--gold, #f5c542); flex: none; width: 20px; text-align: center; }
+.hud-next .nx-text { flex: 1; min-width: 0; }
 .hype { color: var(--pink) !important; letter-spacing: 1px; }
 
 #stage { position: relative; width: 100%; aspect-ratio: 3 / 2; border: 3px solid var(--ink); box-shadow: 0 0 0 3px var(--edge); background: #000; flex: none; }
@@ -257,7 +263,7 @@ textarea { width: 100%; font-family: var(--body); font-size: 18px; line-height: 
 
 /* Full-screen map: the game fills the space, messages float on top, a slim button bar at the bottom. */
 #app.fullview #stage { flex: 1 1 auto; min-height: 0; aspect-ratio: auto; touch-action: none; -webkit-user-select: none; user-select: none; }
-#app.fullview #textbox { position: absolute; top: auto; left: 18px; right: 18px; z-index: 2; max-height: 64px; min-height: 0; padding: 4px 8px; font-size: 13px; line-height: 1.25; background: rgba(232,220,192,0.78); border-width: 2px; box-shadow: none; pointer-events: none; transition: opacity 0.6s; }
+#app.fullview #textbox { position: absolute; top: auto; left: 42%; right: 12px; z-index: 2; max-height: 96px; min-height: 0; padding: 4px 8px; font-size: 13px; line-height: 1.25; background: rgba(232,220,192,0.78); border-width: 2px; box-shadow: none; pointer-events: none; transition: opacity 0.6s; }
 #app.fullview #textbox.faded { opacity: 0; }
 #app.fullview #controls { flex: none; padding-bottom: 0; }
 .map-bar { display: flex; gap: 6px; }

@@ -209,7 +209,7 @@ export function generateFloor(seed, floor, opts = {}) {
   }
 
   // Mob groups: more traits, bigger groups and more elites in later stages.
-  let mi = 0;
+  let mi = 0, quietRoom = false;
   // Every fight room has at least two groups, and many get a third (owner: too easy, more mobs).
   // Deeper floors and later stages pack rooms tighter.
   // Except Floor 1 stage 1 (owner: new heroes kept dying at level 1): one group per room, sometimes two,
@@ -221,8 +221,18 @@ export function generateFloor(seed, floor, opts = {}) {
       const p = freeSpot(r);
       if (!p) continue;
       const depth = depthOf(r);
-      mobs.push({ id: 'm' + mi++, x: p.x, y: p.y, depth, ...makeGroup(rng, types, traitIds, depth, !easy && rng.chance(0.03 + depth * 0.07), easy) });
+      const m = { id: 'm' + mi++, x: p.x, y: p.y, depth, ...makeGroup(rng, types, traitIds, depth, !easy && rng.chance(0.03 + depth * 0.07), easy) };
+      // Playtest (1000 sim runs): Floor 1 stages 1 and 2 had ~2 groups per room, 77% of fights were mobs jumping you
+      // and half started within 10 seconds of the last. Now one group per room on all of Floor 1 (stages 3-4 too: Floor 1 still took ~70 minutes). The extra groups are still
+      // rolled (and skipped) so the rest of the floor, and old saves, keep the same layout and mob ids.
+      if (floor === 1 && gi > 0) continue;
+      // Playtest round 3, build 2 (shorter floors): Floor 2 gets one group per room in stages 1-2 and at most two in 3-4,
+      // and every other fight room in Floor 1 stage 4 is left empty. Rolls are kept, so layouts and ids don't change.
+      if (floor === 2 && gi > (r.stage < 2 ? 0 : 1)) continue;
+      if (floor === 1 && r.stage === STAGES - 1 && quietRoom) continue;
+      mobs.push(m);
     }
+    if (floor === 1 && r.stage === STAGES - 1) quietRoom = !quietRoom;
   }
 
   const decor = new Uint8Array(W * H);
