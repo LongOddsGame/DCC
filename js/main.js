@@ -16,7 +16,7 @@ Object.assign(ACHIEVEMENTS, QUEST_ACHIEVEMENTS);
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const ctx = canvas.getContext('2d');
-const PX = 2; // screen pixels per game pixel (double resolution art)
+const PX = 4; // screen pixels per game pixel (64x64 hero art needs 4)
 ctx.imageSmoothingEnabled = false;
 // The game view is 240 game pixels wide. On the map it grows taller to fill the screen (VH rows); battles keep 240x160.
 let VH = 160;
@@ -2306,7 +2306,7 @@ function fitView() {
     const app = $('app');
     textbox.style.bottom = (app.clientHeight - (stageEl.offsetTop + stageEl.offsetHeight) + stageEl.clientTop + 6) + 'px';
   } else textbox.style.bottom = '';
-  // The canvas has 2 real pixels for every game pixel (sharper art); the game still thinks in 240 wide.
+  // The canvas has PX real pixels for every game pixel (sharper art); the game still thinks in 240 wide.
   if (canvas.height !== want * PX || canvas.width !== 240 * PX) { canvas.width = 240 * PX; canvas.height = want * PX; }
   ctx.setTransform(PX, 0, 0, PX, 0, 0); ctx.imageSmoothingEnabled = false;
   VH = want;
@@ -4844,7 +4844,7 @@ function drawTile(x, y, sx, sy) {
 }
 
 let frame = 0;
-// Positions snap to half game pixels: the screen has 2 real pixels per game pixel, so movement is smoother.
+// Positions snap to fractions of a game pixel: the screen has PX real pixels per game pixel, so movement is smoother.
 function half(n) { return Math.round(n * PX) / PX; }
 // A soft oval shadow under characters, drawn in half pixels.
 function shadow(x, y) {
