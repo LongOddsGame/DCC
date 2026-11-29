@@ -24,6 +24,20 @@ export function generateFloor(seed, floor, opts = {}) {
     if (rng.chance(0.5)) { stepX(); stepY(); } else { stepY(); stepX(); }
     set(x, y, T.FLOOR);
   };
+  // Layout 2 (owner, 2026-11-29: wider hallways, rooms that make more sense). Hallways are 2 tiles wide and
+  // run through the gap between two rooms, so every doorway sits in the middle of the wall that faces the
+  // room it leads to, and a hall never scrapes along the side of a room. Saves made before this keep
+  // layout 1 for the floor they're on (see opts.lay), so nothing moves under a hero mid-floor.
+  const v2 = (opts.lay || 1) >= 2;
+  const hall = (x1, y1, x2, y2) => {
+    for (let yy = Math.min(y1, y2); yy <= Math.max(y1, y2) + 1; yy++)
+      for (let xx = Math.min(x1, x2); xx <= Math.max(x1, x2) + 1; xx++) set(xx, yy, T.FLOOR);
+  };
+  // a and b are the centers of rooms in neighbouring cells; gap is the first column (or row) of b's cell.
+  const dig2 = (a, b, gap, across) => {
+    if (across) { const mx = gap - 1; hall(a.x, a.y, mx, a.y); hall(mx, a.y, mx, b.y); hall(mx, b.y, b.x, b.y); }
+    else { const my = gap - 1; hall(a.x, a.y, a.x, my); hall(a.x, my, b.x, my); hall(b.x, my, b.x, b.y); }
+  };
 
   const rooms = [];
   const stages = [];
@@ -33,6 +47,24 @@ export function generateFloor(seed, floor, opts = {}) {
     for (let cy = 0; cy < SROWS; cy++) for (let cx = 0; cx < SCOLS; cx++) {
       const ox = sx0 + cx * CELL, oy = sy0 + cy * CELL;
       let node;
+      if (v2) {
+        // Bigger rooms (6-10 x 5-8), and the spots where no room fits are small 3x3 landings, not dead-end dots.
+        // Rooms in the first column of stages 2-4 keep one extra tile clear on the left for the hall in from the gate.
+        if (rng.chance(0.82)) {
+          const lm = cx === 0 && s > 0 ? 3 : 2;
+          const w = rng.int(6, CELL - 2 - lm), h = rng.int(5, 8);
+          const x = ox + rng.int(lm, CELL - w - 2), y = oy + rng.int(2, CELL - h - 2);
+          const r = { x, y, w, h, cx: x + ((w - 1) >> 1), cy: y + ((h - 1) >> 1), stage: s, col: cx, row: cy };
+          srooms.push(r); rooms.push(r);
+          for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) set(xx, yy, T.FLOOR);
+          node = { x: r.cx, y: r.cy };
+        } else {
+          node = { x: ox + rng.int(4, CELL - 6), y: oy + rng.int(4, CELL - 6) };
+          hall(node.x - 1, node.y - 1, node.x, node.y);
+        }
+        nodes.push(node);
+        continue;
+      }
       if (rng.chance(0.8)) {
         const w = rng.int(5, 9), h = rng.int(4, 7);
         const x = ox + rng.int(2, CELL - w - 2), y = oy + rng.int(2, CELL - h - 2);
@@ -47,6 +79,13 @@ export function generateFloor(seed, floor, opts = {}) {
       nodes.push(node);
     }
     const nodeAt = (cx, cy) => nodes[cy * SCOLS + cx];
+    const link = (ax, ay, bx, by) => {
+      if (!v2) return dig(nodeAt(ax, ay), nodeAt(bx, by));
+      // Always dig from the left/top cell to the right/bottom one.
+      if (bx < ax || by < ay) [ax, ay, bx, by] = [bx, by, ax, ay];
+      const across = bx !== ax;
+      dig2(nodeAt(ax, ay), nodeAt(bx, by), across ? sx0 + bx * CELL : sy0 + by * CELL, across);
+    };
     // A maze over the stage grid so every room connects, plus a few loops.
     const visited = new Uint8Array(SCOLS * SROWS);
     const stack = [[0, rng.int(0, SROWS - 1)]];
@@ -59,13 +98,13 @@ export function generateFloor(seed, floor, opts = {}) {
       if (!next.length) { stack.pop(); continue; }
       const [nx, ny] = next[0];
       visited[ny * SCOLS + nx] = 1;
-      dig(nodeAt(cx, cy), nodeAt(nx, ny));
+      link(cx, cy, nx, ny);
       stack.push([nx, ny]);
     }
     for (let i = 0; i < 5; i++) {
       const cx = rng.int(0, SCOLS - 2), cy = rng.int(0, SROWS - 2);
       const [dx, dy] = rng.pick([[1, 0], [0, 1]]);
-      dig(nodeAt(cx, cy), nodeAt(cx + dx, cy + dy));
+      link(cx, cy, cx + dx, cy + dy);
     }
     const entry = srooms.filter((r) => r.col === Math.min(...srooms.map((q) => q.col))).sort((a, b) => Math.abs(a.cy - H / 2) - Math.abs(b.cy - H / 2))[0];
     const exit = srooms.filter((r) => r.col === Math.max(...srooms.map((q) => q.col))).sort((a, b) => Math.abs(a.cy - H / 2) - Math.abs(b.cy - H / 2))[0];
@@ -78,8 +117,17 @@ export function generateFloor(seed, floor, opts = {}) {
     const a = stages[s].exit, b = stages[s + 1].entry;
     const wallX = stages[s].x + SW;          // first wall column between the stages
     const gy = a.cy;
-    for (let x = a.x + a.w; x <= wallX + 1; x++) set(x, gy, T.FLOOR);
-    dig({ x: wallX + 2, y: gy }, { x: b.cx, y: b.cy });
+    if (v2) {
+      // Wide hall out of the exit room, narrowing to one tile for the last steps so the gatekeeper and the
+      // gate still block the way. On the far side a wide hall runs down the stage's left edge to the entry room.
+      hall(a.x + a.w, gy, wallX - 3, gy);
+      for (let x = wallX - 2; x <= wallX + 1; x++) set(x, gy, T.FLOOR);
+      hall(wallX + 2, gy, wallX + 2, b.cy);
+      hall(wallX + 2, b.cy, b.cx, b.cy);
+    } else {
+      for (let x = a.x + a.w; x <= wallX + 1; x++) set(x, gy, T.FLOOR);
+      dig({ x: wallX + 2, y: gy }, { x: b.cx, y: b.cy });
+    }
     gates.push({ id: 'gate' + s, stage: s, x: wallX, y: gy, keeper: 'g' + s });
   }
 

@@ -45,7 +45,9 @@ let lastStep = 0;
 let walk = null;      // { fx, fy, tx, ty, t0, dur }
 let face = 'down';
 let keysDown = [];    // held arrow keys, newest last
-function stepDur() { return hasPerk('quickfeet') ? 135 : 165; }
+function stepDur() { return Math.round((hasPerk('quickfeet') ? 135 : 165) * (sneaking ? 1.6 : 1)); }
+// Sneak mode (owner, 2026-11-29: more chances to sneak past mobs). Slower steps, mobs need you much closer to notice.
+let sneaking = false;
 function walking(now = performance.now()) { return walk && now < walk.t0 + walk.dur; }
 let SEEN = null;     // fog of war: 1 = tile discovered
 let objIndex = new Map();
@@ -236,7 +238,7 @@ function docMood() {
 function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [], sex = 'm', backer = 'none', opts = {}) {
   const seed = opts.seed != null ? opts.seed : newSeed();
   G = {
-    v: 3, slot, name, sex, job: jobId, perks: perks.slice(), race: raceId, cls: clsId, seed, floor: tutorial ? 0 : 1,
+    v: 3, lay: 2, slot, name, sex, job: jobId, perks: perks.slice(), race: raceId, cls: clsId, seed, floor: tutorial ? 0 : 1,
     lvl: 1, xp: 0, hp: 0, mp: 0, tokens: 5,
     inv: {}, order: [], favs: {}, equip: emptyEquip(),
     pos: null, moves: [], radar: 0, respawnT: 0, spawnCount: 0, tutSeen: {}, seen: '', shopBought: {},
@@ -260,6 +262,7 @@ function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [],
   addItem('food_pretzel', 1, true);
   if (hasPerk('medkit')) addItem('potion_heal', 3, true);
   if (hasPerk('snacks')) addItem('food_pretzel', 4, true);
+  addItem('potion_invis', 1, true); // one Invisibility Potion to try sneaking with (owner ask)
   addItem('potion_safe', 1, true); // the tutorial is gone, so new heroes get a way to find the first safe room
   addItem('w_pipe', 1, true);
   G.equip.weapon = 'w_pipe';
@@ -339,9 +342,16 @@ function bestSponsor() {
 }
 function emptyEquip() { const e = {}; for (const sl of GEAR_SLOTS) e[sl] = null; return e; }
 
+// About 3 in 10 mob groups start the floor asleep (zzz). They don't move and only wake if you walk right
+// next to them without sneaking. Picked from the seed so a reload puts the same mobs to sleep.
+function napping(id) {
+  let h = (G.seed | 0) ^ (G.floor * 2654435761);
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 100) < 30;
+}
 function buildFloor() {
-  FL = G.floor === 0 ? tutorialFloor() : generateFloor(G.seed, G.floor, { extraChest: hasPerk('pity') });
-  mobsLive = FL.mobs.filter((m) => !G.killed.includes(m.id)).map((m) => ({ ...m, stun: m.still ? 1e9 : 0 }));
+  FL = G.floor === 0 ? tutorialFloor() : generateFloor(G.seed, G.floor, { extraChest: hasPerk('pity'), lay: G.lay || 1 });
+  mobsLive = FL.mobs.filter((m) => !G.killed.includes(m.id)).map((m) => ({ ...m, stun: m.still ? 1e9 : 0, sus: 0, sleep: !m.still && napping(m.id) }));
   SEEN = decodeSeen(G.seen, FL.w * FL.h);
   indexObjects();
   addFirstMob();
@@ -402,6 +412,7 @@ function loadSlot(i) {
   if (!byId(RACES, G.race)) G.race = 'human';
   if (!G.perks) G.perks = LEGACY_PERK[G.job] ? [LEGACY_PERK[G.job]] : [];
   G.radar = G.radar || 0;
+  G.invis = G.invis || 0;
   G.guide = G.guide || 0; guidePath = null;
   G.safeGuide = G.safeGuide || 0; safePath = null;
   G.respawnT = G.respawnT || 0;
@@ -469,7 +480,8 @@ function updateHud() {
   }
   $('hud-floor').textContent = G.floor === 0 ? 'TUTORIAL' : 'F' + G.floor + ' ' + fd().name.toUpperCase();
   const tEl = $('hud-timer');
-  if (G.radar > 0) { tEl.textContent = 'RADAR ' + Math.ceil(G.radar) + 's'; tEl.classList.toggle('warn', G.radar <= 10); }
+  if (G.invis > 0) { tEl.textContent = 'INVISIBLE ' + Math.ceil(G.invis) + 's'; tEl.classList.toggle('warn', G.invis <= 5); }
+  else if (G.radar > 0) { tEl.textContent = 'RADAR ' + Math.ceil(G.radar) + 's'; tEl.classList.toggle('warn', G.radar <= 10); }
   else if (G.guide > 0) { tEl.textContent = 'COMPASS ' + Math.ceil(G.guide) + 's'; tEl.classList.toggle('warn', G.guide <= 10); }
   else if (G.safeGuide > 0) { tEl.textContent = 'SAFE ROOM ' + Math.ceil(G.safeGuide) + 's'; tEl.classList.toggle('warn', G.safeGuide <= 10); }
   else { tEl.textContent = FL && !FL.tutorial ? (FL.stages && stageAt(FL, G.pos.x) < FL.stages.length - 1 ? 'STAGE ' + (stageAt(FL, G.pos.x) + 1) + '/' + FL.stages.length : G.encore ? (G.encoreBossDead ? 'ENCORE DONE' : 'ENCORE') : 'BOSS ' + G.bossesDead.length + '/2') : ''; tEl.classList.remove('warn'); }
@@ -2132,7 +2144,7 @@ function renderControls() {
     return;
   }
   if (mode === 'map') {
-    controls.innerHTML = `<div class="small-row map-bar"><button class="chip" data-k="bag">Bag</button><button class="chip" data-k="gear">Gear</button><button class="chip" data-k="map">Map</button><button class="chip" data-k="quests">Quests${G && G.q && readyQuests().length ? `<b class="qbadge">${readyQuests().length}</b>` : ''}</button><button class="chip" data-k="menu">Pause</button></div>`;
+    controls.innerHTML = `<div class="small-row map-bar"><button class="chip" data-k="bag">Bag</button><button class="chip" data-k="gear">Gear</button><button class="chip${sneaking ? ' on' : ''}" data-k="sneak">${sneaking ? 'Sneaking' : 'Sneak'}</button><button class="chip" data-k="map">Map</button><button class="chip" data-k="quests">Quests${G && G.q && readyQuests().length ? `<b class="qbadge">${readyQuests().length}</b>` : ''}</button><button class="chip" data-k="menu">Pause</button></div>`;
   } else if (mode === 'battle') renderBattleControls();
   fitView();
 }
@@ -2158,6 +2170,7 @@ controls.addEventListener('click', (e) => {
     if (k.dataset.k === 'gear') openGear('map');
     if (k.dataset.k === 'menu') openMenu();
     if (k.dataset.k === 'map') openFullMap();
+    if (k.dataset.k === 'sneak') setSneak(!sneaking);
     if (k.dataset.k === 'quests') openQuestLog();
   }
   const bb = e.target.closest('[data-b]');
@@ -2255,6 +2268,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.key === ' ' || e.key === 'Enter') && canAct()) { interactAdjacent(); e.preventDefault(); }
   if (e.key === 'b' && canAct()) openBag();
   if (e.key === 'm' && canAct()) openFullMap();
+  if (e.key === 'c' && canAct()) setSneak(!sneaking);
   if (e.key === 'Escape' && mode === 'map') { if (!overlay.hidden) { hideOverlay(); renderControls(); } else if (canAct()) openMenu(); }
 });
 window.addEventListener('keyup', (e) => {
@@ -2313,21 +2327,46 @@ function fitView() {
 }
 addEventListener('resize', () => fitView());
 
-// A mob that shares a room with you spots you, shouts, and starts the fight itself.
+// Mobs notice you when they can see you: a clear line with no wall in the way, and close enough.
+// Awake mobs see 6 tiles, or 3 while you sneak. Sleeping mobs only wake if you walk right next to them
+// without sneaking. Nobody sees you while you're invisible. A mob that sees you first gets suspicious (?)
+// and only charges (!) once it has watched you for a moment, so you can duck back out of sight.
 let spotted = null, spotGrace = 0;
+function sightRange(m) { return m.sleep ? (sneaking ? 0 : 1) : sneaking ? 3 : 6; }
+function canSee(m, p) {
+  const r = sightRange(m);
+  if (r <= 0 || G.invis > 0) return false;
+  if (Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) > r) return false;
+  return clearLine(m, p);
+}
 function checkSpotted(dt) {
   if (spotted) {
     spotted.t -= dt;
     if (spotted.t <= 0) { const m = spotted.m; spotted = null; if (mobsLive.includes(m) && canAct()) startBattle(m); }
     return;
   }
-  if (spotGrace > 0) { spotGrace -= dt; return; }
-  if (G.calm > 0) return;
-  if (FL.tutorial || inSafe()) return;
-  const room = roomAt(FL, G.pos.x, G.pos.y);
-  const m = mobsLive.find((x) => !x.still && !(x.stun > 0) && ((room && roomAt(FL, x.x, x.y) === room) || lineOfSight(x, G.pos, 5)));
+  const quiet = spotGrace > 0 || G.calm > 0 || FL.tutorial || inSafe() || G.invis > 0;
+  if (spotGrace > 0) spotGrace -= dt;
+  let m = null;
+  for (const x of mobsLive) {
+    if (x.still || x.stun > 0) { x.sus = 0; continue; }
+    if (quiet || !canSee(x, G.pos)) { x.sus = Math.max(0, (x.sus || 0) - dt * 0.6); continue; }
+    if (x.sleep) {
+      x.sleep = false; x.sus = 0.5;
+      say(`<b>${esc(MOBS[x.members[0].type].name)}</b> wakes up! ${sneaking ? '' : 'Tap <b>Sneak</b> to tiptoe past sleeping mobs.'}`);
+      continue;
+    }
+    // Close up they notice fast. Sneaking makes them take much longer to be sure.
+    const close = Math.abs(x.x - G.pos.x) + Math.abs(x.y - G.pos.y) <= 2;
+    x.sus = (x.sus || 0) + dt * (sneaking ? 0.55 : close ? 3 : 1.5);
+    if (!G.sneakTip && x.sus > 0.2) {
+      G.sneakTip = true;
+      say('<b>Tip:</b> a <b style="color:#f5c542">?</b> over a mob means it has seen something. Step out of its sight, or tap <b>Sneak</b>, and it may lose you.');
+    }
+    if (x.sus >= 1 && !m) m = x;
+  }
   if (!m) return;
-  spotted = { m, t: 0.9 };
+  spotted = { m, t: 0.6 };
   moveHeld = null;
   say(`<b>${esc(MOBS[m.members[0].type].name)}</b> spotted you! Here it comes!`);
   if (!G.skullTip) {
@@ -2336,14 +2375,25 @@ function checkSpotted(dt) {
   }
 }
 
-// True when a and b share a row or column, are close, and nothing but open floor lies between them (corridors).
-function lineOfSight(a, b, range) {
-  if (a.x !== b.x && a.y !== b.y) return false;
-  const dist = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-  if (dist > range) return false;
-  const sx = Math.sign(b.x - a.x), sy = Math.sign(b.y - a.y);
-  for (let i = 1; i < dist; i++) { const t = tileAt(FL, a.x + sx * i, a.y + sy * i); if (t === T.WALL || objectAt(a.x + sx * i, a.y + sy * i)) return false; }
-  return true;
+// True when nothing but open floor lies on the straight line from a to b (walls and furniture block the view).
+function clearLine(a, b) {
+  let x = a.x, y = a.y;
+  const dx = Math.abs(b.x - x), dy = -Math.abs(b.y - y), sx = Math.sign(b.x - x), sy = Math.sign(b.y - y);
+  let err = dx + dy;
+  for (let i = 0; i < 64; i++) {
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x += sx; }
+    if (e2 <= dx) { err += dx; y += sy; }
+    if (x === b.x && y === b.y) return true;
+    if (tileAt(FL, x, y) === T.WALL || objectAt(x, y)) return false;
+  }
+  return false;
+}
+
+function setSneak(on) {
+  sneaking = on;
+  say(on ? '<b>Sneaking.</b> You move slower, and mobs have to be much closer to notice you. Sleeping mobs stay asleep. Walk into a mob that hasn\'t seen you for a <b>sneak attack</b>: it loses its first turn.' : 'You stop sneaking.');
+  renderControls();
 }
 
 function canAct() { return mode === 'map' && overlay.hidden && !prompt; }
@@ -2410,7 +2460,7 @@ function tryStep(dir) {
   const obj = objectAt(nx, ny);
   if (obj) return interact(obj);
   const mob = mobAt(nx, ny);
-  if (mob) return startBattle(mob);
+  if (mob) return startBattle(mob, !mob.still && (mob.sus || 0) < 1 && (mob.sleep || sneaking || G.invis > 0));
   const wasSafe = inSafe();
   walk = { fx: G.pos.x * 16, fy: G.pos.y * 16, tx: nx * 16, ty: ny * 16, t0: performance.now(), dur: stepDur() };
   G.pos = { x: nx, y: ny };
@@ -2469,10 +2519,13 @@ function moveMobs() {
     const dist = Math.abs(dx) + Math.abs(dy);
     if (dist > 24 || m.still) continue;
     if (m.stun > 0) { m.stun--; continue; }
+    if (m.sleep) continue;
     const fast = m.members.some((x) => x.traits.includes('fast') || MOBS[x.type].spd >= 7);
     if (!fast && G.steps % 2) continue;
     let opts = [];
-    if (dist <= 6) {
+    // Only mobs that have noticed you (a ? or !) come after you. The rest wander, so you can slip past.
+    const hunting = G.invis <= 0 && ((m.sus || 0) > 0.25 || (spotted && spotted.m === m));
+    if (dist <= 6 && hunting) {
       const sx = [Math.sign(dx), 0], sy = [0, Math.sign(dy)];
       opts = Math.abs(dx) >= Math.abs(dy) ? [sx, sy] : [sy, sx];
     } else if (R.chance(0.35)) {
@@ -2481,7 +2534,7 @@ function moveMobs() {
     for (const [ox, oy] of opts) {
       if (!ox && !oy) continue;
       const nx = m.x + ox, ny = m.y + oy;
-      if (nx === hero.x && ny === hero.y) { if (!spotted && spotGrace <= 0) { spotted = { m, t: 0.8 }; moveHeld = null; say(`<b>${esc(MOBS[m.members[0].type].name)}</b> jumps you!`); } return; }
+      if (nx === hero.x && ny === hero.y) { if (G.invis > 0) continue; if (!spotted && spotGrace <= 0) { spotted = { m, t: 0.8 }; moveHeld = null; say(`<b>${esc(MOBS[m.members[0].type].name)}</b> jumps you!`); } return; }
       const t = tileAt(FL, nx, ny);
       if (t === T.WALL || t === T.SAFE || t === T.STAIRS || objectAt(nx, ny) || mobAt(nx, ny)) continue;
       m.x = nx; m.y = ny;
@@ -2901,6 +2954,12 @@ function consume(id) {
       say(`<span class="good">Safe Room Compass on!</span> A white trail on your maps leads to the nearest safe room you haven't visited. Lasts ${Math.round(G.safeGuide)} seconds of play.`);
     }
   }
+  if (it.invis) {
+    G.invis = (G.invis > 0 ? G.invis : 0) + it.invis;
+    spotted = null;
+    for (const m of mobsLive) m.sus = 0;
+    if (!B) say(`<span class="good">You're invisible!</span> Mobs can't see you or come after you for ${Math.round(G.invis)} seconds. Walk into one for a sneak attack, but that ends it.`);
+  }
   if (it.radar) {
     G.radar = (G.radar > 0 ? G.radar : 0) + it.radar * (hasPerk('nerd') ? 2 : 1);
     say(`<span class="good">Mob Radar on!</span> Every mob shows on your map for ${Math.round(G.radar)} seconds. Pausing stops the clock.`);
@@ -3133,7 +3192,7 @@ function makeEnemy(member, i, depth = 0) {
 }
 
 let B_DEPTH = 0;
-function startBattle(mob) {
+function startBattle(mob, ambush = false) {
   moveHeld = null;
   // Respawned mobs used to forget their depth and show up as weak as stage 1 mobs anywhere.
   const depth = mob.depth != null ? mob.depth : (roomAt(FL, mob.x, mob.y) || {}).depth || 0;
@@ -3142,6 +3201,11 @@ function startBattle(mob) {
   if (mob.respawn) for (const e of enemies) e.respawn = true;
   beginBattle(enemies, mob);
   say(`<b>Fight!</b> ${esc(enemies.map((e) => e.full).join(', '))}`);
+  if (ambush) {
+    for (const e of enemies) e.frozen = Math.max(e.frozen || 0, 1);
+    say(`<span class="good">Sneak attack!</span> ${mob.sleep ? 'You caught them napping.' : 'They never saw you coming.'} They lose their first turn.`);
+    questEvent('sneak');
+  }
   if (mob.champ) bookie('A PATRON\'S CHAMPION! Beat it in 6 turns or less and the Patron pays double.');
   else if (mob.goons) bookie(`${G.rival.name} hired some muscle. The Patrons love a grudge match.`);
   else if (mob.trap) bookie('It was a TRAP! The chest was bait. Win and the gold box is yours.');
@@ -3165,6 +3229,7 @@ function startBossBattle(b) {
 }
 function beginBattle(enemies, mob) {
   mode = 'battle';
+  if (G.invis > 0) { G.invis = 0; say('You fade back into view.'); }
   prompt = null;
   FX = { proj: null, pops: [], bursts: [], heroFlash: 0 };
   B = { enemies, mob, depth: mob ? B_DEPTH : 1, phase: 'menu', turn: 0, buff: { ...(G.buff || {}) }, poison: 0, stolen: [], guard: false };
@@ -3492,7 +3557,16 @@ async function doPlayer(action, targetId) {
     const mult = (isR('gnome') ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
     for (const e of alive()) hitEnemy(e, it.dmg * mult * fsize());
   } else if (action.startsWith('use:')) {
-    consume(action.slice(4));
+    const used = action.slice(4);
+    consume(used);
+    // Going invisible mid-fight is a sure way out, unless it's a boss (they can smell you).
+    if (ITEMS[used].invis && !B.enemies.some((e) => e.boss)) {
+      say('You vanish. The mobs swing at thin air while you tiptoe away.');
+      if (B.mob) { B.mob.stun = 4; B.mob.sus = 0; }
+      B.fled = true;
+      B.phase = 'end';
+      return renderBattleControls();
+    }
   } else if (action === 'guard') {
     B.guard = true;
     G.mp = Math.min(s.maxMp, G.mp + 2);
@@ -4124,6 +4198,7 @@ function goDownstairs() {
   if (G.floor >= LAST_FLOOR || !G.cleared) return;
   if (G.daily) G.dBank = (G.dBank || 0) + floorPts();
   G.floor++;
+  G.lay = 2; // every new floor uses the wider-hallway layout, even for older heroes
   G.opened = []; G.killed = []; G.bossesDead = []; G.cleared = false; G.seen = '';
   G.encore = false; G.encoreBoss = null; G.encoreBossDead = false; G.betNote = '';
   G.bets = (G.nextBets || []).slice(); G.nextBets = []; G.betsPaid = false;
@@ -4910,14 +4985,33 @@ function drawMap() {
       draw(m.faceLeft ? flipped(img) : img, m.px, m.py, moving ? -1 : ((frame >> 5) + m.id.length) % 2);
       if (spotted && spotted.m === m) { const ex = half(m.px - camX) + 6, ey = half(m.py - camY) - 9; ctx.fillStyle = '#1a1426'; ctx.fillRect(ex - 1, ey - 1, 6, 10); ctx.fillStyle = '#ff5fa2'; ctx.fillRect(ex, ey, 4, 5); ctx.fillRect(ex, ey + 6, 4, 2); }
       if (m.elite) { ctx.fillStyle = '#f5c542'; ctx.fillRect(half(m.px - camX) + 6, half(m.py - camY) - 2, 4, 2); }
+      if (!(spotted && spotted.m === m)) drawMobMood(m, half(m.px - camX), half(m.py - camY));
       drawDangerSkull(m, half(m.px - camX) - 2, half(m.py - camY) - 3);
       if (m.members.length > 1) { ctx.fillStyle = '#1a1426'; ctx.fillRect(half(m.px - camX) + 10, half(m.py - camY), 7, 7); ctx.fillStyle = '#ff5fa2'; ctx.font = '8px Tiny5, monospace'; ctx.textAlign = 'left'; ctx.fillText('' + m.members.length, half(m.px - camX) + 11, half(m.py - camY) + 6); }
     } });
   }
-  actors.push({ y: heroDraw.y, fn: () => { shadow(heroDraw.x - camX, heroDraw.y - camY); draw(heroSprite(race(), cls(), face, heroFrame, G.sex), heroDraw.x, heroDraw.y, heroFrame ? -1 : 0); } });
+  actors.push({ y: heroDraw.y, fn: () => {
+    // See-through while invisible (it flickers in the last 5 seconds), a little faded while sneaking.
+    ctx.globalAlpha = G.invis > 0 ? (G.invis < 5 && (frame >> 3) % 2 ? 0.6 : 0.3) : sneaking ? 0.75 : 1;
+    shadow(heroDraw.x - camX, heroDraw.y - camY); draw(heroSprite(race(), cls(), face, heroFrame, G.sex), heroDraw.x, heroDraw.y, heroFrame ? -1 : 0);
+    ctx.globalAlpha = 1;
+  } });
   actors.sort((a, b) => a.y - b.y).forEach((a) => a.fn());
   drawQuestMarks(camX, camY, onScreen, bob);
   drawMiniMap();
+}
+
+// A yellow ? over a mob that has noticed something, and a drifting z over a sleeping one.
+function drawMobMood(m, x, y) {
+  ctx.font = '8px Tiny5, monospace'; ctx.textAlign = 'left';
+  if (m.sleep) {
+    const t = (frame >> 4) % 3;
+    ctx.fillStyle = '#1a1426'; ctx.fillText('z', x + 7, y - 2 - t);
+    ctx.fillStyle = '#c9c3da'; ctx.fillText('z', x + 6, y - 3 - t);
+  } else if ((m.sus || 0) > 0.05) {
+    ctx.fillStyle = '#1a1426'; ctx.fillText('?', x + 7, y - 3);
+    ctx.fillStyle = m.sus > 0.6 ? '#ff9f43' : '#f5c542'; ctx.fillText('?', x + 6, y - 4);
+  }
 }
 
 // The mini map: the area around you. Safe rooms are always marked. Mobs show only with Mob Radar.
@@ -5100,6 +5194,10 @@ function frameStep(now) {
         G.calm -= dt;
         if (G.calm <= 0) { G.calm = 0; say('The mobs are back from their break. Watch out.'); }
       }
+      if (G.invis > 0) {
+        G.invis -= dt;
+        if (G.invis <= 0) { G.invis = 0; say('Your invisibility wore off. They can see you again.'); updateHud(); }
+      }
       if (G.radar > 0) {
         G.radar -= dt;
         if (G.radar <= 0) { G.radar = 0; say('Your Mob Radar wore off.'); updateHud(); }
@@ -5272,4 +5370,4 @@ Object.assign(overlayHandlers, {
 flushStats();
 
 // Test hook for automated playtests only: open the game with ?debug to reach these from the browser console.
-if (location.search.includes('debug')) window.__LO = { G: () => G, FL: () => FL, B: () => B, startBattle, startBossBattle, doPlayer, stats, shopStock, priceOf, upgCost, canUpgrade, gearStats, save, makeEnemy, newGame, goDownstairs, gainXp, consume, enemyTurn, victory, shiftOdds, minOdds, loadSlot, addHype, openShop, openQuestGiver, openQuestLog, questEvent, openBench, renderBench, setBenchTab: (t) => { benchTab = t; }, enterMap, interact, tryStep, renderQuestGiver, startEncore, payBets, showFloorClear, useStairs, meetRival, openSurprise, mobDanger, endDaily, startDaily, showHallOfFame, checkEnd, xpNeed, indexObjects, mobsLive: () => mobsLive, prompt: () => prompt, die, startDailyHero: dailyHero, dailyScore, rivalInfo };
+if (location.search.includes('debug')) window.__LO = { G: () => G, setSneak, sneak: () => sneaking, spotted: () => spotted, checkSpotted, FL: () => FL, B: () => B, startBattle, startBossBattle, doPlayer, stats, shopStock, priceOf, upgCost, canUpgrade, gearStats, save, makeEnemy, newGame, goDownstairs, gainXp, consume, enemyTurn, victory, shiftOdds, minOdds, loadSlot, addHype, openShop, openQuestGiver, openQuestLog, questEvent, openBench, renderBench, setBenchTab: (t) => { benchTab = t; }, enterMap, interact, tryStep, renderQuestGiver, startEncore, payBets, showFloorClear, useStairs, meetRival, openSurprise, mobDanger, endDaily, startDaily, showHallOfFame, checkEnd, xpNeed, indexObjects, mobsLive: () => mobsLive, prompt: () => prompt, die, startDailyHero: dailyHero, dailyScore, rivalInfo };
