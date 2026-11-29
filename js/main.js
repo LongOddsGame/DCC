@@ -66,6 +66,9 @@ function chaBonus() { return Math.max(-5, Math.min(15, stats().cha - 5)); }
 function chaMult() { return 1 + chaBonus() * 0.03; }
 // Some classes can't learn whole schools of spells.
 function canLearn(scrollId) { const mv = MOVES[ITEMS[scrollId].teaches]; return !mv || !(cls().cannot || []).includes(mv.school); }
+// A race power. New races borrow an older race's power with "like" (see RACES in data.js).
+function isR(id) { if (!G) return false; const r = race(); return G.race === id || (!!r && r.like === id); }
+function rMsg(def) { const r = race(); return (r && r.pmsg) || def; }
 function hasPerk(id) { return !!G && (G.perks || []).includes(id); }
 const LEGACY_PERK = { nurse: 'medic', mechanic: 'tinkerer', cook: 'chef', driver: 'quickfeet', bartender: 'charmer', unemployed: 'pity' };
 
@@ -154,7 +157,7 @@ function rollLoot(boxId) {
 function addHype(n) {
   if (n <= 0) return;
   let mult = 1;
-  if (G.race === 'human') mult *= 1.5;
+  if (isR('human')) mult *= 1.5;
   if (cls().hypeUp) mult *= 1.5;
   mult *= chaMult();
   if (hasPerk('ham')) mult *= 1.25;
@@ -246,6 +249,7 @@ function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [],
   if (opts.twists) G.twists = { race: opts.twists.race || null, cls: opts.twists.cls || null };
   if (hasPerk('charmer')) G.doc.trust += 10;
   if (hasPerk('stash')) { addItem('box_rusty', 2, true); G.tokens += 20; }
+  if (hasPerk('piggy')) G.tokens += 60;
   if (raceId === 'goblin') G.doc.trust -= 5;
   if (raceId === 'ghoul') G.doc.fear += 10;
   G.upgV = 2;
@@ -253,6 +257,8 @@ function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [],
   G.hp = s.maxHp; G.mp = s.maxMp;
   addItem('potion_heal', 2, true);
   addItem('food_pretzel', 1, true);
+  if (hasPerk('medkit')) addItem('potion_heal', 3, true);
+  if (hasPerk('snacks')) addItem('food_pretzel', 4, true);
   addItem('potion_safe', 1, true); // the tutorial is gone, so new heroes get a way to find the first safe room
   addItem('w_pipe', 1, true);
   G.equip.weapon = 'w_pipe';
@@ -2287,7 +2293,7 @@ function tryStep(dir) {
   G.pos = { x: nx, y: ny };
   G.steps++;
   reveal();
-  if (G.race === 'troll' && G.steps % 4 === 0) G.hp = Math.min(stats().maxHp, G.hp + 1);
+  if (isR('troll') && G.steps % 4 === 0) G.hp = Math.min(stats().maxHp, G.hp + 1);
   const t = tileAt(FL, nx, ny);
   if (t !== T.SAFE && wasSafe) updateBoxPop();
   if (t === T.SAFE && !wasSafe) {
@@ -2430,9 +2436,9 @@ function openChest(ch) {
   bookie(R.pick(BOOKIE.chest));
   const n = FL.rule.id === 'doubleloot' ? 2 : 1;
   addItem(ch.tier, n);
-  if (G.race === 'elf') {
+  if (isR('elf')) {
     const extra = rollLoot('box_rusty').items[0];
-    if (extra) { say('Your sharp elf eyes spot something tucked behind it.'); addItem(extra[0], extra[1]); }
+    if (extra) { say(rMsg('Your sharp elf eyes spot something tucked behind it.')); addItem(extra[0], extra[1]); }
   }
   if (FL.tutorial) { addItem('scroll_iron'); addItem('potion_radar'); tut('gotbox'); }
   else say('Open loot boxes from your Bag in a safe room.');
@@ -2723,18 +2729,18 @@ function consume(id) {
   // Health potions heal a share of your max HP, so they stay useful on deeper floors.
   if (it.healPct) heal = Math.max(heal, Math.round(s.maxHp * it.healPct / 100));
   if (it.type === 'potion' && hasPerk('medic')) heal = Math.round(heal * 1.2);
-  const raceBrew = it.type === 'potion' ? (G.race === 'merfolk' ? 1.4 : G.race === 'golem' ? 0.75 : 1) : 1;
+  const raceBrew = it.type === 'potion' ? (isR('merfolk') ? 1.4 : isR('golem') ? 0.75 : 1) : 1;
   heal = Math.round(heal * raceBrew);
   if (it.type === 'food' && FL && FL.rule && FL.rule.id === 'allyoucaneat') heal *= 2;
   if (it.type === 'food' && hasPerk('chef')) heal *= 2;
   if (it.type === 'junk') {
-    heal = it.edible * (G.race === 'ogre' ? 2 : 1);
-    if (G.race !== 'ogre' && G.race !== 'ghoul') tag('creepy');
-    say(`You eat the ${esc(it.name)}. ${G.race === 'ogre' ? 'Delicious.' : 'Why would you do that?'}`);
+    heal = it.edible * (isR('ogre') ? 2 : 1);
+    if (!isR('ogre') && !isR('ghoul')) tag('creepy');
+    say(`You eat the ${esc(it.name)}. ${isR('ogre') ? 'Delicious.' : 'Why would you do that?'}`);
   } else if (it.type === 'food') {
-    if (G.race === 'ogre') heal *= 2;
+    if (isR('ogre')) heal *= 2;
     say(`You eat the ${esc(it.name)}.`);
-    if (it.spoil && G.race !== 'ogre' && G.race !== 'ghoul' && G.race !== 'mushroom' && R.chance(it.spoil)) {
+    if (it.spoil && !isR('ogre') && !isR('ghoul') && !isR('mushroom') && R.chance(it.spoil)) {
       heal = 0;
       const pd = Math.round(3 * fsize());
       if (B) { B.poison = 3; B.poisonDmg = pd; B.burn = false; B.bleed = false; } else { G.hp = Math.max(1, G.hp - pd * 2); flashHp(); }
@@ -2773,7 +2779,7 @@ function consume(id) {
     say(`<span class="good">Mob Radar on!</span> Every mob shows on your map for ${Math.round(G.radar)} seconds. Pausing stops the clock.`);
   }
   if (heal) { G.hp = Math.min(s.maxHp, G.hp + heal); say(`<span class="good">+${heal} HP</span>`); if (B) popHero('+' + heal, '#6bbf59'); }
-  if (it.mana) { const mana = Math.round(it.mana * (G.race === 'merfolk' && it.type === 'potion' ? 1.4 : 1)); G.mp = Math.min(s.maxMp, G.mp + mana); say(`<span class="good">+${mana} MP</span>`); }
+  if (it.mana) { const mana = Math.round(it.mana * (isR('merfolk') && it.type === 'potion' ? 1.4 : 1)); G.mp = Math.min(s.maxMp, G.mp + mana); say(`<span class="good">+${mana} MP</span>`); }
   if (it.type === 'potion') {
     if (G.sideFx[id] === undefined) {
       G.sideFx[id] = makeRng(G.seed + id.length * 31 + id.charCodeAt(7)).int(0, SIDE_EFFECTS.length - 1);
@@ -3136,7 +3142,7 @@ function fightOptions() {
   free.push({ id: 'kick', label: 'Kick' + lv('kick'), type: 'PHYSICAL', info: 'Weaker, but stops a wind-up. ' + moveLvlNote('kick') + '.', dmg: est(((heroAtk() + 1) * 0.7 - avgDef()) * movePow('kick')), target: 'one' });
   for (const id of G.order) {
     if (count(id) > 0 && ITEMS[id].type === 'bomb') {
-      const mult = (G.race === 'gnome' ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
+      const mult = (isR('gnome') ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
       items.push({ id: 'bomb:' + id, label: `${ITEMS[id].name} x${count(id)}`, type: 'BOMB', info: 'Hits every mob. Uses one up.', dmg: Math.round(ITEMS[id].dmg * mult * fsize()), all: true, target: 'all', item: true });
     }
   }
@@ -3259,6 +3265,7 @@ function hitEnemy(e, dmg, why = '') {
   if (e.boss && B && B.casting) dmg *= 0.75;
   if (B && B.casting && B.movePow) dmg *= B.movePow;
   if (e.marked) dmg *= 1.3;
+  if (e.boss && hasPerk('bosshunter')) dmg *= 1.2;
   dmg = Math.max(1, Math.round(dmg));
   e.hp -= dmg;
   e.flash = 12;
@@ -3301,7 +3308,9 @@ function killEnemy(e) {
   // (It used to be +0.5 per piece, so a full hype outfit opened a box every two kills.)
   const hypeGear = GEAR_SLOTS.filter((sl) => G.equip[sl] && ITEMS[G.equip[sl]].hype).length;
   if (hypeGear) addHype(Math.min(0.4, 0.1 + 0.1 * hypeGear));
-  if (G.race === 'ghoul') { G.hp = Math.min(stats().maxHp, G.hp + 4); say('You feed on it. +4 HP.'); }
+  if (isR('kobold')) { G.tokens += 3; say('You pocket 3 shiny tokens off it.'); }
+  if (isR('wisp')) { G.mp = Math.min(stats().maxMp, G.mp + 2); say('You drink its spark. +2 MP.'); }
+  if (isR('ghoul')) { G.hp = Math.min(stats().maxHp, G.hp + 4); say(rMsg('You feed on it.') + ' +4 HP.'); }
 }
 
 async function doPlayer(action, targetId) {
@@ -3328,18 +3337,19 @@ async function doPlayer(action, targetId) {
       if (w) { burst(tb.cx, tb.cy, 'slash', '#fff6e0'); await sleep(220); }
       else { await fly(HERO_C, { x: tb.cx, y: tb.cy }, 'fist', '#f2b48a', 260); burst(tb.cx, tb.cy, 'star', '#fff6e0'); }
     }
-    if (G.race === 'orc' && G.hp < s.maxHp / 3) { dmg *= 1.5; say('Orc rage!'); }
-    if (G.race === 'minotaur' && action === 'weapon' && !B.charged) { B.charged = true; dmg *= 1.5; say('You charge in horns first!'); }
+    if (isR('orc') && G.hp < s.maxHp / 3) { dmg *= 1.5; say(`${esc(race().name)} rage!`); }
+    if (hasPerk('adrenaline') && G.hp < s.maxHp / 2) dmg *= 1.25;
+    if (isR('minotaur') && action === 'weapon' && !B.charged) { B.charged = true; dmg *= 1.5; say(rMsg('You charge in horns first!')); }
     const crit = R.chance(0.05 + s.luck * 0.01);
     if (crit) dmg *= 1.5;
     const pow = movePow(action);
     hitEnemy(target, dmg * pow, crit ? 'Critical! ' : '');
     const leech = leechShare();
     if (leech > 0) { const h = Math.max(1, Math.round(Math.max(1, dmg * pow) * leech)); G.hp = Math.min(s.maxHp, G.hp + h); popHero('+' + h, '#6bbf59'); }
-    if (action === 'weapon' && G.race === 'werewolf' && target.alive && R.chance(0.2)) { await sleep(200); burst(tb.cx, tb.cy, 'slash', '#c8334a'); hitEnemy(target, (heroAtk() + R.int(0, 2) - def) * pow, 'You lunge again! '); }
-    if (G.race === 'goblin' && R.chance(0.25)) { const t = R.int(1, 3); G.tokens += t; say(`You swipe ${t} tokens.`); }
-    if (action === 'weapon' && G.race === 'banshee' && target.alive && R.chance(0.15)) { target.frozen = 1; say(`Your wail stuns ${esc(target.full)}!`); }
-    if (action === 'weapon' && G.race === 'mushroom' && target.alive && !target.poison && R.chance(0.2)) { target.poison = 3; say(`Your spores poison ${esc(target.full)}!`); }
+    if (action === 'weapon' && isR('werewolf') && target.alive && R.chance(0.2)) { await sleep(200); burst(tb.cx, tb.cy, 'slash', '#c8334a'); hitEnemy(target, (heroAtk() + R.int(0, 2) - def) * pow, rMsg('You lunge again!') + ' '); }
+    if (isR('goblin') && R.chance(0.25)) { const t = R.int(1, 3); G.tokens += t; say(`You swipe ${t} tokens.`); }
+    if (action === 'weapon' && isR('banshee') && target.alive && R.chance(0.15)) { target.frozen = 1; say(`${esc(rMsg('Your wail stuns'))} ${esc(target.full)}!`); }
+    if (action === 'weapon' && isR('mushroom') && target.alive && !target.poison && R.chance(0.2)) { target.poison = 3; say(`${esc(rMsg('Your spores poison'))} ${esc(target.full)}!`); }
     gainMoveXp(action, { name: action === 'kick' ? 'Kick' : w ? 'Swing' : 'Punch', mp: 0 });
   } else if (action.startsWith('move:')) {
     await castMove(action.slice(5), target);
@@ -3352,7 +3362,7 @@ async function doPlayer(action, targetId) {
     const mid = { x: 160, y: 56 };
     await fly(HERO_C, mid, 'bomb', '#5a5373', 420);
     burst(mid.x, mid.y, 'boom', '#f5c542');
-    const mult = (G.race === 'gnome' ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
+    const mult = (isR('gnome') ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
     for (const e of alive()) hitEnemy(e, it.dmg * mult * fsize());
   } else if (action.startsWith('use:')) {
     consume(action.slice(4));
@@ -3364,9 +3374,9 @@ async function doPlayer(action, targetId) {
   } else if (action === 'run') {
     const a = alive();
     const avg = a.reduce((t, e) => t + e.spd, 0) / a.length;
-    const p = clamp(0.5 + (s.spd + (B.buff.spd || 0) - avg) * 0.05, 0.2, 0.9);
-    if (G.race === 'centaur' || R.chance(p)) {
-      say(G.race === 'centaur' ? 'You gallop away!' : 'You got away!');
+    const p = clamp(0.5 + (s.spd + (B.buff.spd || 0) - avg) * 0.05 + (hasPerk('escape') ? 0.25 : 0), 0.2, hasPerk('escape') ? 0.97 : 0.9);
+    if (isR('centaur') || R.chance(p)) {
+      say(isR('centaur') ? rMsg('You gallop away!') : 'You got away!');
       bookie('Running away? Bold strategy. The Patrons are booing.');
       if (B.mob) B.mob.stun = 4;
       B.fled = true;
@@ -3392,7 +3402,7 @@ function moveXp(id) { return (G.moveXp && G.moveXp[id]) || 0; }
 function moveLvl(id) { const x = moveXp(id); let l = 1; while (x >= moveNeed(l + 1)) l++; return l; }
 function movePow(id) { const l = moveLvl(id); return 1 + Math.min(l - 1, 4) * 0.1 + Math.max(0, l - 5) * 0.05; }
 function mpCut(l) { return (l >= 3 ? 1 : 0) + (l >= 5 ? 1 : 0) + Math.max(0, Math.floor((l - 5) / 5)); }
-function moveMp(id, def) { return Math.max(1, Math.max(1, Math.ceil(def.mp / 2), def.mp - mpCut(moveLvl(id))) - (G.race === 'imp' ? 1 : 0)); }
+function moveMp(id, def) { return Math.max(1, Math.max(1, Math.ceil(def.mp / 2), def.mp - mpCut(moveLvl(id))) - (isR('imp') ? 1 : 0) - (hasPerk('frugal') ? 1 : 0)); }
 function moveLvlNote(id) {
   const l = moveLvl(id), left = moveNeed(l + 1) - moveXp(id);
   return `Lv ${l} · ${left} more use${left > 1 ? 's' : ''} to Lv ${l + 1}`;
@@ -3651,10 +3661,10 @@ async function enemyAct(e) {
       await fly({ x: eb.cx, y: eb.cy }, HERO_C, 'tickets', '#f5c542', 340);
     }
   }
-  if (G.race === 'pixie' && alive().length > 1 && R.chance(0.15)) {
+  if (isR('pixie') && alive().length > 1 && R.chance(0.15)) {
     const other = R.pick(alive().filter((x) => x !== e));
     const ob = enemyBox(other);
-    say(`Your glamour tricks ${esc(e.full)} into hitting ${esc(other.full)}!`);
+    say(`${esc(rMsg('Your glamour tricks'))} ${esc(e.full)} into hitting ${esc(other.full)}!`);
     await fly({ x: eb.cx, y: eb.cy }, { x: ob.cx, y: ob.cy }, atk.proj, atk.color);
     hitEnemy(other, e.atk);
     return;
@@ -3662,13 +3672,14 @@ async function enemyAct(e) {
   const name = e.intent === 'heavy' ? atk.heavy : atk.name;
   say(`${esc(e.full)} uses <b>${esc(name)}</b>!`);
   await fly({ x: eb.cx, y: eb.cy }, HERO_C, atk.proj, atk.color, e.intent === 'heavy' ? 480 : 380);
-  if (G.race === 'fairy' && R.chance(0.15)) { popHero('MISS', '#4fd8e8'); say('You flutter out of the way!'); return; }
+  if (isR('fairy') && R.chance(0.15)) { popHero('MISS', '#4fd8e8'); say(rMsg('You flutter out of the way!')); return; }
   // Defense softens a hit (each point cuts a bit less) but never cancels it, so mobs stay a threat with good gear.
   const raw = e.atk + R.int(0, 2);
   const K = fd().defK;
   let dmg = raw * K / (K + Math.max(0, heroDef()));
   if (e.intent === 'heavy') dmg *= 1.6;
-  if (G.race === 'golem') dmg *= 0.85;
+  if (isR('golem')) dmg *= 0.85;
+  if (isR('gargoyle') && !B.stoned) { B.stoned = true; dmg *= 0.5; say('Your stone skin takes the first hit. Half damage!'); }
   dmg = Math.max(1, Math.round(dmg));
   if (B.parry) {
     B.parry = 0;
@@ -3686,7 +3697,7 @@ async function enemyAct(e) {
   say(`You take <b>${dmg}</b> damage.`);
   if (dmg >= stats().maxHp * 0.25) bookie(R.pick(BOOKIE.hurt));
   if ((e.traits.includes('toxic') && R.chance(0.35)) || (e.poisonHit && R.chance(e.poisonHit))) {
-    if (G.race === 'dwarf') say('Poison! Your dwarf gut shrugs it off.');
+    if (isR('dwarf')) say(rMsg('Poison! Your dwarf gut shrugs it off.'));
     else { B.poison = 3; B.burn = false; B.bleed = false; say('You are poisoned!'); }
   }
   if (e.bleedHit && R.chance(e.bleedHit)) { B.poison = 3; B.poisonDmg = Math.round(e.atk * 0.2); B.burn = false; B.bleed = true; say('Spikes! You are bleeding.'); }
@@ -3712,10 +3723,11 @@ async function enemyAct(e) {
 }
 
 function checkEnd() {
-  if (G.hp <= 0 && G.race === 'catfolk' && G.catLife !== G.floor) {
+  if (G.hp <= 0 && (isR('catfolk') || hasPerk('stubborn')) && G.catLife !== G.floor) {
     G.catLife = G.floor; G.hp = 1; B.poison = 0; updateHud();
-    popHero('9 LIVES', '#f5c542');
-    say('<b>You land on your feet!</b> One of your nine lives is spent. 1 HP left. (Once per floor.)');
+    const cat = isR('catfolk');
+    popHero(cat ? '9 LIVES' : 'NOT YET', '#f5c542');
+    say(cat ? '<b>You land on your feet!</b> One of your nine lives is spent. 1 HP left. (Once per floor.)' : '<b>Too stubborn to fall!</b> You stay up with 1 HP. (Once per floor.)');
   }
   // Second Wind (new player help): the first knockout on Floor 1 gets you back up with half your HP.
   // Once per hero. Daily Runs are one life, so they don't get it.
@@ -3815,8 +3827,9 @@ function victory() {
   if (G.backer === 'encore') xp = Math.round(xp * 1.1);
   if (s.xpPct) xp = Math.round(xp * (1 + s.xpPct / 100));
   if (hasPerk('firstaid') && G.hp > 0) G.hp = Math.min(s.maxHp, G.hp + 4);
+  if (hasPerk('breathe')) G.mp = Math.min(s.maxMp, G.mp + 2);
   G.tokens += tokens;
-  say(`+${xp} XP · +${tokens} tokens${hasPerk('firstaid') ? ' · +4 HP (First Aid)' : ''}`);
+  say(`+${xp} XP · +${tokens} tokens${hasPerk('firstaid') ? ' · +4 HP (First Aid)' : ''}${hasPerk('breathe') ? ' · +2 MP (Deep Breaths)' : ''}`);
   const merged = {};
   for (const d of drops) merged[d] = (merged[d] || 0) + 1;
   for (const [d, n] of Object.entries(merged)) addItem(d, n);
