@@ -8,6 +8,7 @@ import { QUESTS, QUEST_BY_ID, QUEST_NPCS, QUEST_ACHIEVEMENTS } from './quests.js
 import { SLOT_COUNT, readSlot, writeSlot, deleteSlot, listSlots, exportCode, importCode } from './save.js?v=__BUILD_VERSION__';
 import { VERSION, checkForUpdate, installUpdate } from './version.js?v=__BUILD_VERSION__';
 import { SUGGEST_KEY, COUNTER_CODE } from './config.js?v=__BUILD_VERSION__';
+import { TIERS, rollTwist, twistMods, twistOdds, twistName, dealHand } from './fate.js?v=__BUILD_VERSION__';
 import { meta, recordHero, setFlag, heroes as hofHeroes, totals as hofTotals, BACKERS, PICKY, unlocked, newUnlocks, todayKey, dailySeed, dailyBest, recordDaily, dailyHistory } from './meta.js?v=__BUILD_VERSION__';
 import { trackPlay, flushStats, statsOn, setStatsOn, playerName, setPlayerName } from './stats.js?v=__BUILD_VERSION__';
 
@@ -65,12 +66,16 @@ function chaBonus() { return Math.max(-5, Math.min(15, stats().cha - 5)); }
 function chaMult() { return 1 + chaBonus() * 0.03; }
 // Some classes can't learn whole schools of spells.
 function canLearn(scrollId) { const mv = MOVES[ITEMS[scrollId].teaches]; return !mv || !(cls().cannot || []).includes(mv.school); }
+// A race power. New races borrow an older race's power with "like" (see RACES in data.js).
+function isR(id) { if (!G) return false; const r = race(); return G.race === id || (!!r && r.like === id); }
+function rMsg(def) { const r = race(); return (r && r.pmsg) || def; }
 function hasPerk(id) { return !!G && (G.perks || []).includes(id); }
 const LEGACY_PERK = { nurse: 'medic', mechanic: 'tinkerer', cook: 'chef', driver: 'quickfeet', bartender: 'charmer', unemployed: 'pity' };
 
 function stats() {
   const s = { ...BASE_STATS };
-  for (const m of [race().mods, cls().mods, ...(G.perks || []).map((p) => PERKS[p].mods || {})]) for (const k in m) s[k] += m[k];
+  const tw = G.twists || {};
+  for (const m of [race().mods, cls().mods, twistMods(tw.race), twistMods(tw.cls), ...(G.perks || []).map((p) => PERKS[p].mods || {})]) for (const k in m) s[k] += m[k];
   const l = G.lvl - 1;
   s.maxHp += l * 6; s.maxMp += l * 3; s.atk += l; s.def += Math.floor(l / 2); s.mag += l;
   for (const slot of GEAR_SLOTS) {
@@ -152,7 +157,7 @@ function rollLoot(boxId) {
 function addHype(n) {
   if (n <= 0) return;
   let mult = 1;
-  if (G.race === 'human') mult *= 1.5;
+  if (isR('human')) mult *= 1.5;
   if (cls().hypeUp) mult *= 1.5;
   mult *= chaMult();
   if (hasPerk('ham')) mult *= 1.25;
@@ -234,14 +239,17 @@ function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [],
     lvl: 1, xp: 0, hp: 0, mp: 0, tokens: 5,
     inv: {}, order: [], favs: {}, equip: emptyEquip(),
     pos: null, moves: [], radar: 0, respawnT: 0, spawnCount: 0, tutSeen: {}, seen: '', shopBought: {},
-    odds: oddsStart(byId(RACES, raceId).odds, byId(CLASSES, clsId).odds), hype: 0, oddsV: 2,
+    odds: oddsStart(byId(RACES, raceId).odds + twistOdds(opts.twists && opts.twists.race), byId(CLASSES, clsId).odds + twistOdds(opts.twists && opts.twists.cls)), hype: 0, oddsV: 2,
     opened: [], killed: [], bossesDead: [], cleared: false,
     doc: { trust: 0, fear: 0, respect: 0, owed: 0, met: false, eventDone: false, gift: false, memory: [] },
     q: { a: {}, d: [], ann: {} },
     sideFx: {}, ach: {}, boxesOpened: 0, deaths: 0, kills: 0, spared: 0, steps: 0, playTime: 0, buff: null,
   };
+  // Twists rolled on the race and class cards you picked (see fate.js). Old saves have none.
+  if (opts.twists) G.twists = { race: opts.twists.race || null, cls: opts.twists.cls || null };
   if (hasPerk('charmer')) G.doc.trust += 10;
   if (hasPerk('stash')) { addItem('box_rusty', 2, true); G.tokens += 20; }
+  if (hasPerk('piggy')) G.tokens += 60;
   if (raceId === 'goblin') G.doc.trust -= 5;
   if (raceId === 'ghoul') G.doc.fear += 10;
   G.upgV = 2;
@@ -249,6 +257,8 @@ function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [],
   G.hp = s.maxHp; G.mp = s.maxMp;
   addItem('potion_heal', 2, true);
   addItem('food_pretzel', 1, true);
+  if (hasPerk('medkit')) addItem('potion_heal', 3, true);
+  if (hasPerk('snacks')) addItem('food_pretzel', 4, true);
   addItem('potion_safe', 1, true); // the tutorial is gone, so new heroes get a way to find the first safe room
   addItem('w_pipe', 1, true);
   G.equip.weapon = 'w_pipe';
@@ -584,20 +594,64 @@ function rollJobOffers() {
     return { job: j.id, perks: R.shuffle([...own, ...extra]) };
   });
 }
-// Pick 8 classes at random, avoiding the ones offered last time so each new run feels different.
-function rollClassOffers() {
-  let last = [];
-  try { last = JSON.parse(localStorage.getItem('lo_lastClasses') || '[]'); } catch { /* storage blocked */ }
-  const fresh = R.shuffle(CLASSES.filter((c) => !last.includes(c.id)));
-  const n = unlocked().includes('picky') ? 12 : 8;
-  const pick = [...fresh, ...R.shuffle(CLASSES.filter((c) => last.includes(c.id)))].slice(0, n).map((c) => c.id);
-  try { localStorage.setItem('lo_lastClasses', JSON.stringify(pick)); } catch { /* storage blocked */ }
-  return pick;
-}
+// BOOKIE's Wheel: each new hero is dealt a hand of races and a hand of classes, each card with a random
+// twist (see fate.js), plus one face-down mystery card. Cards seen last time are dealt last.
+const RACE_HAND = 5, SPINS = 2;
+function classHandSize() { return unlocked().includes('picky') ? 12 : 8; }
+function dealRaces(keep) { return dealHand(RACES, RACE_HAND, 'lo_lastRaces', keep); }
+function dealClasses(keep) { return dealHand(CLASSES, classHandSize(), 'lo_lastClasses', keep); }
 function startCreate(slot) {
-  const classes = rollClassOffers();
-  cr = { slot, step: 'who', name: '', sex: 'm', offers: rollJobOffers(), job: null, perks: [], race: 'human', classes, cls: classes[0], sponsor: bestSponsor() };
+  const raceHand = dealRaces(), clsHand = dealClasses();
+  cr = { slot, step: 'who', name: '', sex: 'm', offers: rollJobOffers(), job: null, perks: [], raceHand, clsHand, race: raceHand[0].id, cls: clsHand[0].id, spins: SPINS, sponsor: bestSponsor() };
   renderCreate();
+}
+function handCard(kind) { return (kind === 'race' ? cr.raceHand : cr.clsHand).find((h) => h.id === (kind === 'race' ? cr.race : cr.cls)); }
+function crTwists() { const r = handCard('race'), c = handCard('cls'); return { race: r ? r.twist : null, cls: c ? c.twist : null }; }
+// One line for a twist: "Knuckle Dragger +3 ATK, Paper Skin -2 DEF".
+function twistText(t) { return t && t.parts && t.parts.length ? t.parts.map((p) => `${p.name} ${p.n > 0 ? '+' : ''}${p.n} ${STAT_NAMES[p.s]}`).join(', ') : TIERS.plain.blurb; }
+function tierTag(t) { const T = TIERS[(t && t.tier) || 'plain']; return `<span class="tier" style="color:${T.color}">${T.name.toUpperCase()}</span>`; }
+function twistLineHtml(label, t) {
+  if (!t || t.tier === 'plain') return '';
+  return `<p style="font-size:14px"><b style="color:${TIERS[t.tier].color}">${esc(label)} twist (${TIERS[t.tier].name}):</b> ${esc(twistText(t))}</p>`;
+}
+// Tapping a card picks it. Tapping the mystery card flips it over first.
+function pickCard(kind, id) {
+  const hand = kind === 'race' ? cr.raceHand : cr.clsHand;
+  const h = hand.find((x) => x.id === id);
+  if (!h) return;
+  if (h.mystery === true) {
+    h.mystery = 'open';
+    countEvent('mystery-' + h.twist.tier);
+  }
+  if (kind === 'race') cr.race = id; else cr.cls = id;
+  renderCreate();
+}
+// A hand of cards for the race or class step.
+function handHtml(kind) {
+  const hand = kind === 'race' ? cr.raceHand : cr.clsHand;
+  const picked = kind === 'race' ? cr.race : cr.cls;
+  const sch = (x) => x.cannot && x.cannot.length ? `No ${x.cannot.map((k) => SCHOOL_NAMES[k]).join(', ')}` : 'Any spell';
+  return `<div class="cards">${hand.map((h) => {
+    if (h.mystery === true) {
+      return `<button class="card mystery" data-act="${kind}" data-id="${h.id}"><span class="nm">❓ MYSTERY CARD</span><span class="ds">Face down. Always a Wild or Jackpot twist. Tap to flip it.</span></button>`;
+    }
+    const x = byId(kind === 'race' ? RACES : CLASSES, h.id), t = h.twist, sel = picked === h.id;
+    const sub = kind === 'race' ? `Odds +${(x.odds + twistOdds(t)) * 20}` : `${esc(x.skill.name)} · ${esc(sch(x))}`;
+    return `<button class="card tw-${t.tier} ${sel ? 'sel' : ''}" data-act="${kind}" data-id="${h.id}"><span class="nm">${sel ? '✓ ' : ''}${esc(x.name)} ${tierTag(t)}</span><span class="ds">${sub}</span>${t.tier !== 'plain' ? `<span class="ds tw">${esc(twistText(t))}</span>` : ''}</button>`;
+  }).join('')}</div>`;
+}
+function wheelHtml() {
+  const odds = ['plain', 'lucky', 'wild', 'jackpot'].map((k) => `<span style="color:${TIERS[k].color}">${TIERS[k].name} ${TIERS[k].weight}%</span>`).join(' · ');
+  return `<p class="muted" style="font-size:13px; margin:0">Every card rolls a twist: ${odds}. Lucky = small bonus. Wild = big bonus with a catch. Jackpot = big bonus, no catch.</p>
+    <button class="btn purple" data-act="respin" ${cr.spins > 0 ? '' : 'disabled'}>🎲 RE-SPIN THIS HAND (${cr.spins} left)</button>
+    <p class="muted" style="font-size:13px; margin:-4px 0 0; text-align:center">A re-spin deals new cards and twists. The card you picked stays.</p>`;
+}
+function bookieHandLine(kind) {
+  const hand = kind === 'race' ? cr.raceHand : cr.clsHand;
+  const shown = hand.filter((h) => h.mystery !== true);
+  if (shown.some((h) => h.twist.tier === 'jackpot')) return 'A JACKPOT card! The Patrons are sweating. Somebody stop this kid.';
+  if (shown.filter((h) => h.twist.tier === 'wild').length >= 2) return 'Lots of Wild cards. Big upside, big catch. The Patrons love a gamble.';
+  return kind === 'race' ? 'Pick a body. Any body. The mystery card is a gamble, but they always come with a big twist.' : 'Now pick what you do for a living. Down here, I mean.';
 }
 // Random names come from names.js (tens of thousands of combos, recent picks avoided).
 function randomName(sex) {
@@ -610,6 +664,7 @@ function modsText(m) { return Object.entries(m).map(([k, v]) => (v > 0 ? '+' : '
 function cannotText(c) { return c.cannot && c.cannot.length ? `Can't learn ${c.cannot.map((x) => SCHOOL_NAMES[x]).join(', ')} spells.` : 'Can learn every spell.'; }
 function renderCreate() {
   const r = byId(RACES, cr.race), c = byId(CLASSES, cr.cls);
+  const { race: rt, cls: ct } = crTwists();
   const preview = heroSprite(r, c, 'down', 0, cr.sex).toDataURL();
   if (cr.step === 'who') {
     showOverlay(`
@@ -649,20 +704,22 @@ function renderCreate() {
   } else if (cr.step === 'race') {
     showOverlay(`
       <h2>THE DUNGEON DOOR: PICK A RACE</h2>
-      <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)}</b></p><p class="muted" style="font-size:15px">${esc(r.desc)}</p><p class="muted" style="font-size:14px">${esc(modsText(r.mods))}</p></div></div>
-      <div class="cards">${RACES.map((x) => `<button class="card ${cr.race === x.id ? 'sel' : ''}" data-act="race" data-id="${x.id}"><span class="nm">${esc(x.name)}</span><span class="ds">Odds +${x.odds * 20}</span></button>`).join('')}</div>
-      <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn green" data-act="next">NEXT</button></div>`);
+      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${esc(bookieHandLine('race'))}</p></div>
+      <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)}</b> ${tierTag(rt)}</p><p class="muted" style="font-size:15px">${esc(r.desc)}</p><p class="muted" style="font-size:14px">${esc(modsText(r.mods))}</p>${twistLineHtml('Race', rt)}</div></div>
+      ${handHtml('race')}
+      ${wheelHtml()}
+      <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn green" data-act="next">NEXT</button></div>`, 'cr-race');
   } else if (cr.step === 'class') {
-    const sch = (x) => x.cannot && x.cannot.length ? `No ${x.cannot.map((k) => SCHOOL_NAMES[k]).join(', ')}` : 'Any spell';
     showOverlay(`
       <h2>PICK A CLASS</h2>
-      <p class="muted" style="font-size:14px">These ${cr.classes.length} classes are open to you this run.</p>
-      <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)} ${esc(c.name)}</b></p><p class="muted" style="font-size:15px">${esc(c.desc)}</p>
+      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${esc(bookieHandLine('cls'))}</p></div>
+      <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)} ${esc(c.name)}</b> ${tierTag(ct)}</p><p class="muted" style="font-size:15px">${esc(c.desc)}</p>
         <p style="font-size:15px"><b style="color:var(--gold)">${esc(c.skill.name)}</b> (${c.skill.mp} MP): ${esc(c.skill.desc)}</p>
         <p style="font-size:14px;color:#ff8a8a">${esc(cannotText(c))}</p>
-        <p class="muted" style="font-size:14px">${esc(modsText(c.mods))}</p></div></div>
-      <div class="cards">${cr.classes.map((id) => { const x = byId(CLASSES, id); return `<button class="card ${cr.cls === x.id ? 'sel' : ''}" data-act="cls" data-id="${x.id}"><span class="nm">${esc(x.name)}</span><span class="ds">${esc(x.skill.name)} · ${esc(sch(x))}</span></button>`; }).join('')}</div>
-      <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn green" data-act="next">NEXT</button></div>`);
+        <p class="muted" style="font-size:14px">${esc(modsText(c.mods))}</p>${twistLineHtml('Class', ct)}</div></div>
+      ${handHtml('cls')}
+      ${wheelHtml()}
+      <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn green" data-act="next">NEXT</button></div>`, 'cr-cls');
   } else if (cr.step === 'confirm') {
     const j = byId(JOBS, cr.job);
     showOverlay(`
@@ -671,9 +728,10 @@ function renderCreate() {
         <p><b>${esc(cr.name.trim())}</b></p>
         <p class="muted" style="font-size:15px">${cr.sex === 'f' ? 'Female' : 'Male'} ${esc(r.name)} ${esc(c.name)}, former ${esc(j.name.toLowerCase())}</p>
         <p class="muted" style="font-size:14px">${cr.perks.map((p) => esc(PERKS[p].name)).join(' + ')}</p>
-        <p style="color:var(--gold); font-size:15px">Starting odds ${oddsStart(r.odds, c.odds)} to 1</p></div></div>
+        ${twistLineHtml('Race', rt)}${twistLineHtml('Class', ct)}
+        <p style="color:var(--gold); font-size:15px">Starting odds ${oddsStart(r.odds + twistOdds(rt), c.odds + twistOdds(ct))} to 1</p></div></div>
       ${backerPickHtml()}
-      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${r.odds + c.odds >= 20 ? 'A long shot! The Patrons love a long shot. Mostly to watch it fail.' : 'A safe pick. Boring, but the Patrons respect a sure thing.'}</p></div>
+      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${r.odds + c.odds + twistOdds(rt) + twistOdds(ct) >= 20 ? 'A long shot! The Patrons love a long shot. Mostly to watch it fail.' : 'A safe pick. Boring, but the Patrons respect a sure thing.'}</p></div>
       <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn red" data-act="begin">ENTER FLOOR 1</button></div>`);
   }
 }
@@ -697,8 +755,19 @@ Object.assign(overlayHandlers, {
   job: (_, b) => { if (cr.job !== b.dataset.id) { cr.job = b.dataset.id; cr.perks = []; } renderCreate(); },
   sex: (_, b) => { cr.sex = b.dataset.id; renderCreate(); },
   randname: () => { cr.name = randomName(cr.sex); renderCreate(); },
-  race: (_, b) => { cr.race = b.dataset.id; renderCreate(); },
-  cls: (_, b) => { cr.cls = b.dataset.id; renderCreate(); },
+  race: (_, b) => pickCard('race', b.dataset.id),
+  cls: (_, b) => pickCard('cls', b.dataset.id),
+  // Re-spin: a new hand and new twists, but the card you picked stays.
+  respin: () => {
+    if (cr.spins <= 0) return;
+    cr.spins--;
+    const kind = cr.step === 'race' ? 'race' : 'cls';
+    const keep = handCard(kind);
+    const hand = kind === 'race' ? dealRaces(keep && { ...keep, mystery: keep.mystery ? 'open' : undefined }) : dealClasses(keep && { ...keep, mystery: keep.mystery ? 'open' : undefined });
+    if (kind === 'race') cr.raceHand = hand; else cr.clsHand = hand;
+    countEvent('respin');
+    renderCreate();
+  },
   next: () => { cr.step = CREATE_STEPS[CREATE_STEPS.indexOf(cr.step) + 1]; renderCreate(); },
   back: () => {
     const at = CREATE_STEPS.indexOf(cr.step);
@@ -706,7 +775,7 @@ Object.assign(overlayHandlers, {
     // Going back from the race step skips the story screen.
     cr.step = CREATE_STEPS[cr.step === 'race' ? 1 : at - 1]; renderCreate();
   },
-  begin: () => newGame(cr.slot, cr.name.trim().slice(0, 14), cr.job, cr.race, cr.cls, false, cr.perks, cr.sex, cr.sponsor),
+  begin: () => newGame(cr.slot, cr.name.trim().slice(0, 14), cr.job, cr.race, cr.cls, false, cr.perks, cr.sex, cr.sponsor, { twists: crTwists() }),
   // Quick Start: random name (unless you typed one), job, enhancements, and a beginner friendly race and class.
   quick: () => {
     const input = $('nm');
@@ -714,10 +783,11 @@ Object.assign(overlayHandlers, {
     if (!cr.name.trim()) cr.name = randomName(cr.sex);
     const o = R.pick(cr.offers);
     cr.job = o.job; cr.perks = R.shuffle(o.perks).slice(0, 2);
-    // Safer picks: races and classes with the shortest odds are the sturdiest.
-    const safeRaces = RACES.filter((x) => x.odds <= 10);
-    cr.race = R.pick(safeRaces.length ? safeRaces : RACES).id;
-    const offered = cr.classes.map((id) => byId(CLASSES, id)).sort((a, b) => a.odds - b.odds);
+    // Safer picks from the hand you were dealt: the shortest odds are the sturdiest. Mystery cards are skipped.
+    const safest = (hand, list) => hand.filter((h) => h.mystery !== true).map((h) => byId(list, h.id)).sort((a, b) => a.odds - b.odds);
+    const rs = safest(cr.raceHand, RACES);
+    cr.race = R.pick(rs.filter((x) => x.odds <= 10).length ? rs.filter((x) => x.odds <= 10) : rs.slice(0, 1)).id;
+    const offered = safest(cr.clsHand, CLASSES);
     cr.cls = R.pick(offered.slice(0, Math.max(1, Math.ceil(offered.length / 2)))).id;
     cr.sponsor = bestSponsor();
     countEvent('quick-start');
@@ -1895,7 +1965,7 @@ function showClassSwap() {
       <p class="muted" style="font-size:14px">${esc(modsText(c.mods))}</p>
       <p style="font-size:15px"><b style="color:var(--gold)">${esc(r.name)}:</b> ${esc(r.desc)}</p>
       <p class="muted" style="font-size:14px">${esc(modsText(r.mods))}</p></div></div>
-    <p class="muted" style="font-size:14px">You keep your level, gear, spells and bag. A new class move starts at Lv 1. Spells you already know stay, even ones the new class can't learn.</p>
+    <p class="muted" style="font-size:14px">You keep your level, gear, spells and bag.${G.twists && (G.twists.race || G.twists.cls) ? ' A twist stays with the card it came on, so changing that class or race loses its twist.' : ''} A new class move starts at Lv 1. Spells you already know stay, even ones the new class can't learn.</p>
     <h2>CLASS</h2>
     <div class="cards">${list.map((x) => `<button class="card ${c.id === x.id ? 'sel' : ''}" data-act="swappick" data-id="${x.id}"><span class="nm">${esc(x.name)}${x.id === cur.id ? ' ★' : ''}</span><span class="ds">${esc(x.skill.name)} · ${esc(sch(x))}</span></button>`).join('')}</div>
     <h2>RACE</h2>
@@ -1909,12 +1979,14 @@ function finishClassSwap(id, raceId) {
   const newRace = raceId && raceId !== oldR.id && byId(RACES, raceId);
   if (newCls) {
     G.cls = id;
+    if (G.twists) G.twists.cls = null; // a twist belongs to the card it was rolled on
     G.moveXp = G.moveXp || {};
     G.moveXp.class = 0;
     say(`<b>You are now a ${esc(cls().name)}!</b> New move: ${esc(cls().skill.name)}.`);
   }
   if (newRace) {
     G.race = raceId;
+    if (G.twists) G.twists.race = null;
     say(`<b>You are now a ${esc(race().name)}!</b> ${esc(race().desc)}`);
   }
   if (newCls || newRace) {
@@ -2221,7 +2293,7 @@ function tryStep(dir) {
   G.pos = { x: nx, y: ny };
   G.steps++;
   reveal();
-  if (G.race === 'troll' && G.steps % 4 === 0) G.hp = Math.min(stats().maxHp, G.hp + 1);
+  if (isR('troll') && G.steps % 4 === 0) G.hp = Math.min(stats().maxHp, G.hp + 1);
   const t = tileAt(FL, nx, ny);
   if (t !== T.SAFE && wasSafe) updateBoxPop();
   if (t === T.SAFE && !wasSafe) {
@@ -2364,9 +2436,9 @@ function openChest(ch) {
   bookie(R.pick(BOOKIE.chest));
   const n = FL.rule.id === 'doubleloot' ? 2 : 1;
   addItem(ch.tier, n);
-  if (G.race === 'elf') {
+  if (isR('elf')) {
     const extra = rollLoot('box_rusty').items[0];
-    if (extra) { say('Your sharp elf eyes spot something tucked behind it.'); addItem(extra[0], extra[1]); }
+    if (extra) { say(rMsg('Your sharp elf eyes spot something tucked behind it.')); addItem(extra[0], extra[1]); }
   }
   if (FL.tutorial) { addItem('scroll_iron'); addItem('potion_radar'); tut('gotbox'); }
   else say('Open loot boxes from your Bag in a safe room.');
@@ -2657,18 +2729,18 @@ function consume(id) {
   // Health potions heal a share of your max HP, so they stay useful on deeper floors.
   if (it.healPct) heal = Math.max(heal, Math.round(s.maxHp * it.healPct / 100));
   if (it.type === 'potion' && hasPerk('medic')) heal = Math.round(heal * 1.2);
-  const raceBrew = it.type === 'potion' ? (G.race === 'merfolk' ? 1.4 : G.race === 'golem' ? 0.75 : 1) : 1;
+  const raceBrew = it.type === 'potion' ? (isR('merfolk') ? 1.4 : isR('golem') ? 0.75 : 1) : 1;
   heal = Math.round(heal * raceBrew);
   if (it.type === 'food' && FL && FL.rule && FL.rule.id === 'allyoucaneat') heal *= 2;
   if (it.type === 'food' && hasPerk('chef')) heal *= 2;
   if (it.type === 'junk') {
-    heal = it.edible * (G.race === 'ogre' ? 2 : 1);
-    if (G.race !== 'ogre' && G.race !== 'ghoul') tag('creepy');
-    say(`You eat the ${esc(it.name)}. ${G.race === 'ogre' ? 'Delicious.' : 'Why would you do that?'}`);
+    heal = it.edible * (isR('ogre') ? 2 : 1);
+    if (!isR('ogre') && !isR('ghoul')) tag('creepy');
+    say(`You eat the ${esc(it.name)}. ${isR('ogre') ? 'Delicious.' : 'Why would you do that?'}`);
   } else if (it.type === 'food') {
-    if (G.race === 'ogre') heal *= 2;
+    if (isR('ogre')) heal *= 2;
     say(`You eat the ${esc(it.name)}.`);
-    if (it.spoil && G.race !== 'ogre' && G.race !== 'ghoul' && G.race !== 'mushroom' && R.chance(it.spoil)) {
+    if (it.spoil && !isR('ogre') && !isR('ghoul') && !isR('mushroom') && R.chance(it.spoil)) {
       heal = 0;
       const pd = Math.round(3 * fsize());
       if (B) { B.poison = 3; B.poisonDmg = pd; B.burn = false; B.bleed = false; } else { G.hp = Math.max(1, G.hp - pd * 2); flashHp(); }
@@ -2707,7 +2779,7 @@ function consume(id) {
     say(`<span class="good">Mob Radar on!</span> Every mob shows on your map for ${Math.round(G.radar)} seconds. Pausing stops the clock.`);
   }
   if (heal) { G.hp = Math.min(s.maxHp, G.hp + heal); say(`<span class="good">+${heal} HP</span>`); if (B) popHero('+' + heal, '#6bbf59'); }
-  if (it.mana) { const mana = Math.round(it.mana * (G.race === 'merfolk' && it.type === 'potion' ? 1.4 : 1)); G.mp = Math.min(s.maxMp, G.mp + mana); say(`<span class="good">+${mana} MP</span>`); }
+  if (it.mana) { const mana = Math.round(it.mana * (isR('merfolk') && it.type === 'potion' ? 1.4 : 1)); G.mp = Math.min(s.maxMp, G.mp + mana); say(`<span class="good">+${mana} MP</span>`); }
   if (it.type === 'potion') {
     if (G.sideFx[id] === undefined) {
       G.sideFx[id] = makeRng(G.seed + id.length * 31 + id.charCodeAt(7)).int(0, SIDE_EFFECTS.length - 1);
@@ -2833,6 +2905,7 @@ function openMenu(force = false) {
     <p><b>Moves:</b> ${esc(moves)}</p>
     <p><b>Enhancements:</b> ${(G.perks || []).map((p) => `${esc(PERKS[p].name)} (${esc(PERKS[p].desc)})`).join(', ') || 'none'}</p>
     <p><b>${esc(race().name)}:</b> ${esc(race().desc)}</p>
+    ${twistLineHtml('Race', G.twists && G.twists.race)}${twistLineHtml('Class', G.twists && G.twists.cls)}
     ${FL.tutorial ? '' : `<p>${FL.stages ? `<b>Stage:</b> ${stageAt(FL, G.pos.x) + 1} of ${FL.stages.length}. ` : ''}<b>Bosses left:</b> ${bossesLeft} of ${FL.bosses.length}. <b>Floor rule:</b> ${esc(FL.rule.name)}. ${esc(FL.rule.text)}</p>`}
     <p>${G.doc.met ? esc(docWords) : FL.tutorial ? 'You will meet people on the real floors.' : 'You have not met anyone yet. Doc works in the safe room closest to the start.'}</p>
     ${activeBetsHtml()}
@@ -3069,7 +3142,7 @@ function fightOptions() {
   free.push({ id: 'kick', label: 'Kick' + lv('kick'), type: 'PHYSICAL', info: 'Weaker, but stops a wind-up. ' + moveLvlNote('kick') + '.', dmg: est(((heroAtk() + 1) * 0.7 - avgDef()) * movePow('kick')), target: 'one' });
   for (const id of G.order) {
     if (count(id) > 0 && ITEMS[id].type === 'bomb') {
-      const mult = (G.race === 'gnome' ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
+      const mult = (isR('gnome') ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
       items.push({ id: 'bomb:' + id, label: `${ITEMS[id].name} x${count(id)}`, type: 'BOMB', info: 'Hits every mob. Uses one up.', dmg: Math.round(ITEMS[id].dmg * mult * fsize()), all: true, target: 'all', item: true });
     }
   }
@@ -3192,6 +3265,7 @@ function hitEnemy(e, dmg, why = '') {
   if (e.boss && B && B.casting) dmg *= 0.75;
   if (B && B.casting && B.movePow) dmg *= B.movePow;
   if (e.marked) dmg *= 1.3;
+  if (e.boss && hasPerk('bosshunter')) dmg *= 1.2;
   dmg = Math.max(1, Math.round(dmg));
   e.hp -= dmg;
   e.flash = 12;
@@ -3234,7 +3308,9 @@ function killEnemy(e) {
   // (It used to be +0.5 per piece, so a full hype outfit opened a box every two kills.)
   const hypeGear = GEAR_SLOTS.filter((sl) => G.equip[sl] && ITEMS[G.equip[sl]].hype).length;
   if (hypeGear) addHype(Math.min(0.4, 0.1 + 0.1 * hypeGear));
-  if (G.race === 'ghoul') { G.hp = Math.min(stats().maxHp, G.hp + 4); say('You feed on it. +4 HP.'); }
+  if (isR('kobold')) { G.tokens += 3; say('You pocket 3 shiny tokens off it.'); }
+  if (isR('wisp')) { G.mp = Math.min(stats().maxMp, G.mp + 2); say('You drink its spark. +2 MP.'); }
+  if (isR('ghoul')) { G.hp = Math.min(stats().maxHp, G.hp + 4); say(rMsg('You feed on it.') + ' +4 HP.'); }
 }
 
 async function doPlayer(action, targetId) {
@@ -3261,18 +3337,19 @@ async function doPlayer(action, targetId) {
       if (w) { burst(tb.cx, tb.cy, 'slash', '#fff6e0'); await sleep(220); }
       else { await fly(HERO_C, { x: tb.cx, y: tb.cy }, 'fist', '#f2b48a', 260); burst(tb.cx, tb.cy, 'star', '#fff6e0'); }
     }
-    if (G.race === 'orc' && G.hp < s.maxHp / 3) { dmg *= 1.5; say('Orc rage!'); }
-    if (G.race === 'minotaur' && action === 'weapon' && !B.charged) { B.charged = true; dmg *= 1.5; say('You charge in horns first!'); }
+    if (isR('orc') && G.hp < s.maxHp / 3) { dmg *= 1.5; say(`${esc(race().name)} rage!`); }
+    if (hasPerk('adrenaline') && G.hp < s.maxHp / 2) dmg *= 1.25;
+    if (isR('minotaur') && action === 'weapon' && !B.charged) { B.charged = true; dmg *= 1.5; say(rMsg('You charge in horns first!')); }
     const crit = R.chance(0.05 + s.luck * 0.01);
     if (crit) dmg *= 1.5;
     const pow = movePow(action);
     hitEnemy(target, dmg * pow, crit ? 'Critical! ' : '');
     const leech = leechShare();
     if (leech > 0) { const h = Math.max(1, Math.round(Math.max(1, dmg * pow) * leech)); G.hp = Math.min(s.maxHp, G.hp + h); popHero('+' + h, '#6bbf59'); }
-    if (action === 'weapon' && G.race === 'werewolf' && target.alive && R.chance(0.2)) { await sleep(200); burst(tb.cx, tb.cy, 'slash', '#c8334a'); hitEnemy(target, (heroAtk() + R.int(0, 2) - def) * pow, 'You lunge again! '); }
-    if (G.race === 'goblin' && R.chance(0.25)) { const t = R.int(1, 3); G.tokens += t; say(`You swipe ${t} tokens.`); }
-    if (action === 'weapon' && G.race === 'banshee' && target.alive && R.chance(0.15)) { target.frozen = 1; say(`Your wail stuns ${esc(target.full)}!`); }
-    if (action === 'weapon' && G.race === 'mushroom' && target.alive && !target.poison && R.chance(0.2)) { target.poison = 3; say(`Your spores poison ${esc(target.full)}!`); }
+    if (action === 'weapon' && isR('werewolf') && target.alive && R.chance(0.2)) { await sleep(200); burst(tb.cx, tb.cy, 'slash', '#c8334a'); hitEnemy(target, (heroAtk() + R.int(0, 2) - def) * pow, rMsg('You lunge again!') + ' '); }
+    if (isR('goblin') && R.chance(0.25)) { const t = R.int(1, 3); G.tokens += t; say(`You swipe ${t} tokens.`); }
+    if (action === 'weapon' && isR('banshee') && target.alive && R.chance(0.15)) { target.frozen = 1; say(`${esc(rMsg('Your wail stuns'))} ${esc(target.full)}!`); }
+    if (action === 'weapon' && isR('mushroom') && target.alive && !target.poison && R.chance(0.2)) { target.poison = 3; say(`${esc(rMsg('Your spores poison'))} ${esc(target.full)}!`); }
     gainMoveXp(action, { name: action === 'kick' ? 'Kick' : w ? 'Swing' : 'Punch', mp: 0 });
   } else if (action.startsWith('move:')) {
     await castMove(action.slice(5), target);
@@ -3285,7 +3362,7 @@ async function doPlayer(action, targetId) {
     const mid = { x: 160, y: 56 };
     await fly(HERO_C, mid, 'bomb', '#5a5373', 420);
     burst(mid.x, mid.y, 'boom', '#f5c542');
-    const mult = (G.race === 'gnome' ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
+    const mult = (isR('gnome') ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
     for (const e of alive()) hitEnemy(e, it.dmg * mult * fsize());
   } else if (action.startsWith('use:')) {
     consume(action.slice(4));
@@ -3297,9 +3374,9 @@ async function doPlayer(action, targetId) {
   } else if (action === 'run') {
     const a = alive();
     const avg = a.reduce((t, e) => t + e.spd, 0) / a.length;
-    const p = clamp(0.5 + (s.spd + (B.buff.spd || 0) - avg) * 0.05, 0.2, 0.9);
-    if (G.race === 'centaur' || R.chance(p)) {
-      say(G.race === 'centaur' ? 'You gallop away!' : 'You got away!');
+    const p = clamp(0.5 + (s.spd + (B.buff.spd || 0) - avg) * 0.05 + (hasPerk('escape') ? 0.25 : 0), 0.2, hasPerk('escape') ? 0.97 : 0.9);
+    if (isR('centaur') || R.chance(p)) {
+      say(isR('centaur') ? rMsg('You gallop away!') : 'You got away!');
       bookie('Running away? Bold strategy. The Patrons are booing.');
       if (B.mob) B.mob.stun = 4;
       B.fled = true;
@@ -3325,7 +3402,7 @@ function moveXp(id) { return (G.moveXp && G.moveXp[id]) || 0; }
 function moveLvl(id) { const x = moveXp(id); let l = 1; while (x >= moveNeed(l + 1)) l++; return l; }
 function movePow(id) { const l = moveLvl(id); return 1 + Math.min(l - 1, 4) * 0.1 + Math.max(0, l - 5) * 0.05; }
 function mpCut(l) { return (l >= 3 ? 1 : 0) + (l >= 5 ? 1 : 0) + Math.max(0, Math.floor((l - 5) / 5)); }
-function moveMp(id, def) { return Math.max(1, Math.max(1, Math.ceil(def.mp / 2), def.mp - mpCut(moveLvl(id))) - (G.race === 'imp' ? 1 : 0)); }
+function moveMp(id, def) { return Math.max(1, Math.max(1, Math.ceil(def.mp / 2), def.mp - mpCut(moveLvl(id))) - (isR('imp') ? 1 : 0) - (hasPerk('frugal') ? 1 : 0)); }
 function moveLvlNote(id) {
   const l = moveLvl(id), left = moveNeed(l + 1) - moveXp(id);
   return `Lv ${l} · ${left} more use${left > 1 ? 's' : ''} to Lv ${l + 1}`;
@@ -3584,10 +3661,10 @@ async function enemyAct(e) {
       await fly({ x: eb.cx, y: eb.cy }, HERO_C, 'tickets', '#f5c542', 340);
     }
   }
-  if (G.race === 'pixie' && alive().length > 1 && R.chance(0.15)) {
+  if (isR('pixie') && alive().length > 1 && R.chance(0.15)) {
     const other = R.pick(alive().filter((x) => x !== e));
     const ob = enemyBox(other);
-    say(`Your glamour tricks ${esc(e.full)} into hitting ${esc(other.full)}!`);
+    say(`${esc(rMsg('Your glamour tricks'))} ${esc(e.full)} into hitting ${esc(other.full)}!`);
     await fly({ x: eb.cx, y: eb.cy }, { x: ob.cx, y: ob.cy }, atk.proj, atk.color);
     hitEnemy(other, e.atk);
     return;
@@ -3595,13 +3672,14 @@ async function enemyAct(e) {
   const name = e.intent === 'heavy' ? atk.heavy : atk.name;
   say(`${esc(e.full)} uses <b>${esc(name)}</b>!`);
   await fly({ x: eb.cx, y: eb.cy }, HERO_C, atk.proj, atk.color, e.intent === 'heavy' ? 480 : 380);
-  if (G.race === 'fairy' && R.chance(0.15)) { popHero('MISS', '#4fd8e8'); say('You flutter out of the way!'); return; }
+  if (isR('fairy') && R.chance(0.15)) { popHero('MISS', '#4fd8e8'); say(rMsg('You flutter out of the way!')); return; }
   // Defense softens a hit (each point cuts a bit less) but never cancels it, so mobs stay a threat with good gear.
   const raw = e.atk + R.int(0, 2);
   const K = fd().defK;
   let dmg = raw * K / (K + Math.max(0, heroDef()));
   if (e.intent === 'heavy') dmg *= 1.6;
-  if (G.race === 'golem') dmg *= 0.85;
+  if (isR('golem')) dmg *= 0.85;
+  if (isR('gargoyle') && !B.stoned) { B.stoned = true; dmg *= 0.5; say('Your stone skin takes the first hit. Half damage!'); }
   dmg = Math.max(1, Math.round(dmg));
   if (B.parry) {
     B.parry = 0;
@@ -3619,7 +3697,7 @@ async function enemyAct(e) {
   say(`You take <b>${dmg}</b> damage.`);
   if (dmg >= stats().maxHp * 0.25) bookie(R.pick(BOOKIE.hurt));
   if ((e.traits.includes('toxic') && R.chance(0.35)) || (e.poisonHit && R.chance(e.poisonHit))) {
-    if (G.race === 'dwarf') say('Poison! Your dwarf gut shrugs it off.');
+    if (isR('dwarf')) say(rMsg('Poison! Your dwarf gut shrugs it off.'));
     else { B.poison = 3; B.burn = false; B.bleed = false; say('You are poisoned!'); }
   }
   if (e.bleedHit && R.chance(e.bleedHit)) { B.poison = 3; B.poisonDmg = Math.round(e.atk * 0.2); B.burn = false; B.bleed = true; say('Spikes! You are bleeding.'); }
@@ -3645,10 +3723,11 @@ async function enemyAct(e) {
 }
 
 function checkEnd() {
-  if (G.hp <= 0 && G.race === 'catfolk' && G.catLife !== G.floor) {
+  if (G.hp <= 0 && (isR('catfolk') || hasPerk('stubborn')) && G.catLife !== G.floor) {
     G.catLife = G.floor; G.hp = 1; B.poison = 0; updateHud();
-    popHero('9 LIVES', '#f5c542');
-    say('<b>You land on your feet!</b> One of your nine lives is spent. 1 HP left. (Once per floor.)');
+    const cat = isR('catfolk');
+    popHero(cat ? '9 LIVES' : 'NOT YET', '#f5c542');
+    say(cat ? '<b>You land on your feet!</b> One of your nine lives is spent. 1 HP left. (Once per floor.)' : '<b>Too stubborn to fall!</b> You stay up with 1 HP. (Once per floor.)');
   }
   // Second Wind (new player help): the first knockout on Floor 1 gets you back up with half your HP.
   // Once per hero. Daily Runs are one life, so they don't get it.
@@ -3748,8 +3827,9 @@ function victory() {
   if (G.backer === 'encore') xp = Math.round(xp * 1.1);
   if (s.xpPct) xp = Math.round(xp * (1 + s.xpPct / 100));
   if (hasPerk('firstaid') && G.hp > 0) G.hp = Math.min(s.maxHp, G.hp + 4);
+  if (hasPerk('breathe')) G.mp = Math.min(s.maxMp, G.mp + 2);
   G.tokens += tokens;
-  say(`+${xp} XP · +${tokens} tokens${hasPerk('firstaid') ? ' · +4 HP (First Aid)' : ''}`);
+  say(`+${xp} XP · +${tokens} tokens${hasPerk('firstaid') ? ' · +4 HP (First Aid)' : ''}${hasPerk('breathe') ? ' · +2 MP (Deep Breaths)' : ''}`);
   const merged = {};
   for (const d of drops) merged[d] = (merged[d] || 0) + 1;
   for (const [d, n] of Object.entries(merged)) addItem(d, n);
