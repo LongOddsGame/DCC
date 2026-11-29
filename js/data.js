@@ -1,5 +1,6 @@
 // All game content for the Floor 1 prototype: jobs, races, classes, items, mobs and lines.
 
+import { KIT_DATA } from './kits.js?v=__BUILD_VERSION__';
 export const BASE_STATS = { maxHp: 40, maxMp: 12, atk: 6, def: 3, mag: 5, spd: 5, luck: 5, cha: 5, xpPct: 0 };
 
 // Enhancements. Your old job is drawn at random, then you pick 2 of the 4 it offers.
@@ -679,3 +680,72 @@ export const ENCHANTS = {
   scholar: { name: 'Scholar', floor: 3, stats: { xpPct: 6 }, desc: '+6% XP' },
   leeching: { name: 'Leeching', floor: 3, stats: {}, leech: 0.06, desc: 'Melee hits heal you 6% of the damage (stacks)' },
 };
+
+// ---------- Class kits (see kits.js) ----------
+// Every class gets 5 items of its own: kit_<class>_1 .. kit_<class>_5. Item 1 is the starter every new hero gets.
+// The class scroll teaches km_<class>, a second class move that works like another class's move kind.
+export const KITS = {};
+const KIND_INFO = {};
+for (const c of CLASSES) if (!KIND_INFO[c.skill.kind]) KIND_INFO[c.skill.kind] = { target: c.skill.target, desc: c.skill.desc, color: c.skill.color };
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+export function kitFxText(fx, form) {
+  const out = [];
+  if (form === 't') {
+    let hit = fx.dmg ? `Hits ${fx.all ? 'every mob' : 'one mob'} for ${fx.dmg}` : (fx.all ? 'Hits every mob' : 'Hits one mob');
+    if (fx.execute) hit += ', double on a mob under a third of its HP';
+    out.push(hit);
+    if (fx.stun) out.push(fx.all ? 'stuns them for a turn' : 'stuns it for a turn');
+    if (fx.blind) out.push('each mob has a 60% chance to lose its next turn');
+    if (fx.poison) out.push('poisons for ' + plural(fx.poison, 'turn'));
+    if (fx.bleed) out.push('bleeds for ' + plural(fx.bleed, 'turn'));
+    if (fx.mark) out.push('marks ' + (fx.all ? 'them' : 'it') + ' so your hits do 30% more');
+    if (fx.shred) out.push('-' + fx.shred + ' defense');
+    if (fx.weaken) out.push('hits ' + fx.weaken + ' weaker for the fight');
+    if (fx.steal) out.push('steals tokens');
+    if (fx.drain) out.push('heals you ' + fx.drain + '% of the damage');
+    if (fx.hype) out.push('+' + fx.hype + ' hype');
+    return out.join(', ') + '.';
+  }
+  if (fx.healPct) out.push('heals ' + fx.healPct + '% of your max HP');
+  else if (fx.heal) out.push('heals ' + fx.heal);
+  if (fx.mpFull) out.push('fills your MP');
+  else if (fx.mana) out.push('+' + fx.mana + ' MP');
+  if (fx.cleanse) out.push('cures poison and bleeding');
+  if (fx.free) out.push('your next ' + plural(fx.free, 'class move') + ' cost no MP');
+  if (fx.hype) out.push('+' + fx.hype + ' hype');
+  if (fx.tokens) out.push(fx.tokens[0] + ' to ' + fx.tokens[1] + ' tokens');
+  if (fx.invis) out.push('invisible for ' + fx.invis + 's');
+  if (fx.radar) out.push('Mob Radar for ' + fx.radar + 's');
+  // Fight boosts last for this fight, or wait for your next one if you use them on the map.
+  const fight = [];
+  if (fx.skillPow) fight.push('class moves +' + fx.skillPow + '% power');
+  if (fx.buff) fight.push(Object.entries(fx.buff).map(([k, v]) => '+' + v + ' ' + STAT_NAMES[k]).join(', '));
+  if (fx.shield) fight.push('a ' + fx.shield + ' damage shield');
+  if (fx.parry) fight.push('parries the next hit');
+  if (fx.regen) fight.push('heals ' + fx.regen + ' HP every turn');
+  const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const parts = [];
+  if (out.length) parts.push(cap(out.join(', ')) + '.');
+  if (fight.length) parts.push('This fight, or your next: ' + fight.join(', ') + '.');
+  return parts.join(' ');
+}
+for (const c of CLASSES) {
+  const rows = KIT_DATA[c.id];
+  if (!rows) continue;
+  KITS[c.id] = rows.map(([form, name, rarity, fx, flavor], i) => {
+    const id = 'kit_' + c.id + '_' + (i + 1);
+    const it = { name, rarity, kit: c.id, kitN: i + 1, tint: { r: c.coat, R: c.coatLight } };
+    if (form === 's') {
+      const mid = 'km_' + c.id, k = KIND_INFO[fx.kind] || {};
+      MOVES[mid] = { school: 'class', cls: c.id, kind: fx.kind, name: fx.move, mp: KIND_MP[fx.kind] || 4, target: k.target || 'one', color: k.color, desc: k.desc || '' };
+      Object.assign(it, { type: 'scroll', teaches: mid, desc: `${c.name} only. Teaches ${fx.move}: ${k.desc} Learn it in a safe room. ${flavor}` });
+    } else {
+      Object.assign(it, { type: form === 't' ? 'throw' : 'potion', fx, desc: `${c.name} kit. ${kitFxText(fx, form)} ${flavor}` });
+      if (fx.heal) it.heal = fx.heal;
+      if (fx.healPct) { it.healPct = fx.healPct; it.heal = it.heal || Math.round(fx.healPct / 2); }
+      if (fx.mana) it.mana = fx.mana;
+    }
+    BASE_ITEMS[id] = it;
+    return id;
+  });
+}

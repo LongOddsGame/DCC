@@ -1,6 +1,6 @@
 // Long Odds prototype. Game state, map, battles, bag, safe room and screens.
 import { R, makeRng, newSeed } from './rng.js?v=__BUILD_VERSION__';
-import { BASE_STATS, JOBS, PERKS, RACES, CLASSES, ITEMS, LOOT, BOX_TOKENS, RARITY, RARITY_ORDER, SIDE_EFFECTS, MOBS, BOSSES, ATTACKS, MOVES, TRAITS, ACHIEVEMENTS, BOOKIE, GEAR_SLOTS, GEAR_TYPES, SLOT_NAMES, STAT_NAMES, RARITY_PRICE, SHOP_TIERS, FLOORS, LAST_FLOOR, CLASS_SWAP_FLOORS, MINIONS, floorDef, floorSize, baseId, RECIPES, SCHOOL_NAMES, ENCHANTS } from './data.js?v=__BUILD_VERSION__';
+import { BASE_STATS, JOBS, PERKS, RACES, CLASSES, ITEMS, LOOT, BOX_TOKENS, RARITY, RARITY_ORDER, SIDE_EFFECTS, MOBS, BOSSES, ATTACKS, MOVES, TRAITS, ACHIEVEMENTS, BOOKIE, GEAR_SLOTS, GEAR_TYPES, SLOT_NAMES, STAT_NAMES, RARITY_PRICE, SHOP_TIERS, FLOORS, LAST_FLOOR, CLASS_SWAP_FLOORS, MINIONS, floorDef, floorSize, baseId, RECIPES, SCHOOL_NAMES, ENCHANTS, KITS, kitFxText } from './data.js?v=__BUILD_VERSION__';
 import { generateFloor, tutorialFloor, roomAt, makeGroup, isEasyStart, FIRST_SECTION_COLS, walkable, tileAt, stageAt, T, key } from './dungeon.js?v=__BUILD_VERSION__';
 import { sprite, tileArt, tileVariant, heroSprite, flipped, docSprite, npcSprite, boxSprite, mobSprite, itemIcon, slotIcon } from './sprites.js?v=__BUILD_VERSION__';
 import { randomHeroName } from './names.js?v=__BUILD_VERSION__';
@@ -52,7 +52,7 @@ function walking(now = performance.now()) { return walk && now < walk.t0 + walk.
 let SEEN = null;     // fog of war: 1 = tile discovered
 let objIndex = new Map();
 let FX = { proj: null, pops: [], bursts: [], heroFlash: 0 };
-const icon = (id) => itemIcon(id, ITEMS[id].type, ITEMS[id].rarity);
+const icon = (id) => itemIcon(id, ITEMS[id].type, ITEMS[id].rarity, ITEMS[id].tint);
 const isGear = (id) => !!ITEMS[id] && GEAR_TYPES.includes(ITEMS[id].type);
 // The floor you are on sets the danger, prices and rewards (see FLOORS in data.js).
 function fd() { return floorDef(G && G.floor); }
@@ -68,7 +68,20 @@ function job() { return byId(JOBS, G.job) || JOBS[0]; }
 function chaBonus() { return Math.max(-5, Math.min(15, stats().cha - 5)); }
 function chaMult() { return 1 + chaBonus() * 0.03; }
 // Some classes can't learn whole schools of spells.
-function canLearn(scrollId) { const mv = MOVES[ITEMS[scrollId].teaches]; return !mv || !(cls().cannot || []).includes(mv.school); }
+function canLearn(scrollId) { const mv = MOVES[ITEMS[scrollId].teaches]; if (mv && mv.cls) return mv.cls === G.cls; return !mv || !(cls().cannot || []).includes(mv.school); }
+// Class kits (owner, 2026-11-29): 5 items per class. kit() lists your class's item ids, kitPick() rolls one for loot.
+function kit(c = G && G.cls) { return KITS[c] || []; }
+const KIT_RANK = { rusty: 1, silver: 2, gold: 3, patron: 4 };
+function kitPick(maxRarity, rng = R) {
+  const top = KIT_RANK[maxRarity] || 1;
+  const pool = kit().filter((id) => KIT_RANK[ITEMS[id].rarity] <= top && !(ITEMS[id].type === 'scroll' && (knownScroll(id) || count(id) > 0)));
+  if (!pool.length) return null;
+  // Items at the box's own rarity show up a bit more often than cheaper ones.
+  const w = pool.map((id) => (KIT_RANK[ITEMS[id].rarity] === top ? 2 : 1));
+  let roll = rng.next() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < pool.length; i++) { roll -= w[i]; if (roll <= 0) return pool[i]; }
+  return pool[0];
+}
 // A race power. New races borrow an older race's power with "like" (see RACES in data.js).
 function isR(id) { if (!G) return false; const r = race(); return G.race === id || (!!r && r.like === id); }
 function rMsg(def) { const r = race(); return (r && r.pmsg) || def; }
@@ -152,6 +165,9 @@ function rollLoot(boxId) {
     const gear = table.filter(([id]) => isGear(id) && ITEMS[id].rarity === tier);
     if (gear.length) got[0] = [R.pick(gear)[0], 1];
   }
+  // Class kit items: a box has a chance to hold one of your class's own items, up to the box's rarity.
+  const kc = { box_rusty: 0.3, box_silver: 0.4, box_gold: 0.55, box_patron: 0.8 }[boxId];
+  if (G && kc && R.chance(kc)) { const k = kitPick({ box_rusty: 'rusty', box_silver: 'silver', box_gold: 'gold', box_patron: 'patron' }[boxId]); if (k) got.push([k, 1]); }
   const [a, b] = BOX_TOKENS[boxId];
   return { items: got.map(([id, n]) => [tierId(id), n]), tokens: Math.round(R.int(a, b) * fsize()) };
 }
@@ -238,7 +254,7 @@ function docMood() {
 function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [], sex = 'm', backer = 'none', opts = {}) {
   const seed = opts.seed != null ? opts.seed : newSeed();
   G = {
-    v: 3, lay: 2, slot, name, sex, job: jobId, perks: perks.slice(), race: raceId, cls: clsId, seed, floor: tutorial ? 0 : 1,
+    v: 3, lay: 2, kitV: 1, slot, name, sex, job: jobId, perks: perks.slice(), race: raceId, cls: clsId, seed, floor: tutorial ? 0 : 1,
     lvl: 1, xp: 0, hp: 0, mp: 0, tokens: 5,
     inv: {}, order: [], favs: {}, equip: emptyEquip(),
     pos: null, moves: [], radar: 0, respawnT: 0, spawnCount: 0, tutSeen: {}, seen: '', shopBought: {},
@@ -267,6 +283,7 @@ function newGame(slot, name, jobId, raceId, clsId, tutorial = false, perks = [],
   addItem('w_pipe', 1, true);
   G.equip.weapon = 'w_pipe';
   if (clsId === 'scrapper') addItem('bomb', 3, true);
+  if (kit()[0]) addItem(kit()[0], 1, true); // every class starts with its own starter kit item
   if (byId(CLASSES, clsId).magic) addItem('potion_mana', 2, true);
   applyBacker(backer);
   if (opts.daily) G.daily = opts.daily;
@@ -409,6 +426,8 @@ function loadSlot(i) {
   G.moves = G.moves || [];
   G.sex = G.sex || 'm';
   if (!byId(CLASSES, G.cls)) G.cls = 'brawler';
+  // Class kits update: heroes from before it get their class's starter item once.
+  if (!G.kitV) { G.kitV = 1; if (kit()[0]) addItem(kit()[0], 1, true); }
   if (!byId(RACES, G.race)) G.race = 'human';
   if (!G.perks) G.perks = LEGACY_PERK[G.job] ? [LEGACY_PERK[G.job]] : [];
   G.radar = G.radar || 0;
@@ -1516,6 +1535,13 @@ function shopStock() {
   }
   specials = specials.map(tierId);
   specials = specials.concat(rng.shuffle(scrolls).slice(0, 2));
+  // Class supplies: your class's own kit. Rusty items from the start, silver from the silver shelf, gold from the gold one.
+  // The class scroll sits on the silver shelf as a one-of-a-kind item until you learn it.
+  const kitTop = t + 1;
+  for (const id of kit().slice().reverse()) {
+    if (KIT_RANK[ITEMS[id].rarity] > kitTop || ITEMS[id].rarity === 'patron') continue;
+    if (ITEMS[id].type === 'scroll') { if (!knownScroll(id)) specials.push(id); } else basics.unshift(id);
+  }
   return { basics, specials };
 }
 function pennyLine() {
@@ -1571,6 +1597,7 @@ function shopRow(id, special, bought) {
 }
 // Penny's shelves, in the order they show. Each one folds open and shut.
 const SHOP_CATS = [
+  ['kit', 'Class supplies', (it) => !!it.kit],
   ['heal', 'Healing and food', (it) => it.type === 'food' || (it.type === 'potion' && (it.heal || it.healPct))],
   ['mana', 'Mana', (it) => it.type === 'potion' && it.mana],
   ['potion', 'Other potions', (it) => it.type === 'potion'],
@@ -1606,7 +1633,7 @@ function renderShop(extra = '', keepScroll = true) {
       + SHOP_CATS.map(([key, title]) => {
         const list = rows.filter(([id]) => shopCat(id) === key);
         if (!list.length) return '';
-        return F(key, title, list.length, list.map(([id, sp]) => shopRow(id, sp, bought)).join(''), { shutByDefault: !['heal', 'mana'].includes(key) });
+        return F(key, key === 'kit' ? esc(cls().name) + ' supplies' : title, list.length, list.map(([id, sp]) => shopRow(id, sp, bought)).join(''), { shutByDefault: !['heal', 'mana', 'kit'].includes(key), sub: key === 'kit' ? 'Made for your class' : '' });
       }).join('')
       + `<button class="btn gold" data-act="restock" ${G.tokens < restockCost() ? 'disabled' : ''}>RESTOCK · ${restockCost()} TOKENS</button>`;
   } else if (shopState.tab === 'gym') {
@@ -1629,11 +1656,11 @@ function renderShop(extra = '', keepScroll = true) {
         <div class="sbtns"><button class="act" data-act="sell" data-id="${id}" data-n="1">Sell 1 · ${sellPrice(id)}</button>${sellableCount(id) > 1 ? `<button class="act" data-act="sell" data-id="${id}" data-n="all">Sell all ${sellableCount(id)} · ${sellPrice(id) * sellableCount(id)}</button>` : ''}</div></div>`;
     };
     // Same groups as the Bag, so things are where you expect them. Junk comes first.
-    const order = [10, ...GROUPS.map((_, i) => i).filter((i) => i !== 10)];
+    const order = [10, 0.5, ...GROUPS.map((_, i) => i).filter((i) => i !== 10 && i !== 11)];
     const groups = order.map((g) => {
       const list = ids.filter((id) => itemGroup(id) === g);
       if (!list.length) return '';
-      return F('sell' + g, GROUPS[g], list.length, list.map(sellRow).join(''), { color: g === 10 ? 'gold' : '', shutByDefault: g !== 10 });
+      return F('sell' + g, groupName(g), list.length, list.map(sellRow).join(''), { color: g === 10 ? 'gold' : '', shutByDefault: g !== 10 });
     }).join('');
     body = `${junk.length ? `<button class="btn gold" data-act="selljunk">SELL ALL JUNK · ${jv} TOKENS</button>` : ''}
       <p class="shop-info">Junk is weaker gear and moves you know.${boundIds.length ? ` <b style="color:var(--pink)">Items from her boxes can't be sold.</b>` : ''}</p>
@@ -2772,11 +2799,13 @@ function sortedItems() {
   return ids.sort((a, b) => rank(a) - rank(b));
 }
 // Bag groups for the Useful sort, in the order they are listed.
-const GROUPS = ['Favorites', 'Healing', 'Mana', 'Bombs', 'Other potions', 'Loot boxes', 'Scrolls', 'Gear upgrades', 'Gear', 'Crafting materials', 'Junk to sell'];
+const GROUPS = ['Favorites', 'Healing', 'Mana', 'Bombs', 'Other potions', 'Loot boxes', 'Scrolls', 'Gear upgrades', 'Gear', 'Crafting materials', 'Junk to sell', 'Class kit'];
+function groupName(g) { return g === 0.5 ? esc(cls().name) + ' kit' : GROUPS[g]; }
 function itemGroup(id) {
   const it = ITEMS[id];
   if (G.favs[id]) return 0;
   if (isJunk(id)) return 10;
+  if (it.kit && it.type !== 'scroll') return 0.5;
   if (it.type === 'food' || (it.type === 'potion' && it.heal)) return 1;
   if (it.type === 'potion' && it.mana) return 2;
   if (it.type === 'bomb') return 3;
@@ -2800,13 +2829,13 @@ function itemAction(id) {
     // Useless scrolls that came out of shop boxes can't be sold, so they can be shredded into Scrap instead.
     if (knownScroll(id) && boundCount(id) > 0) return ['Shred', true, `${boundCount(id) > 1 ? boundCount(id) + ' are' : 'It is'} from a shop box, so Penny won't buy ${boundCount(id) > 1 ? 'them' : 'it'}. Shred for 1 Scrap each.`];
     if (G.moves.includes(it.teaches)) return [null, false, 'Already known. Sell it to Penny as junk.'];
-    if (!canLearn(id)) return [null, false, `${cls().name}s can't learn ${SCHOOL_NAMES[MOVES[it.teaches].school]} spells. Sell it.`];
+    if (!canLearn(id)) return [null, false, MOVES[it.teaches].cls ? `Only a ${byId(CLASSES, MOVES[it.teaches].cls).name} can learn this. Sell it.` : `${cls().name}s can't learn ${SCHOOL_NAMES[MOVES[it.teaches].school]} spells. Sell it.`];
     return safe ? ['Learn', true] : ['Learn', false, 'Safe room only'];
   }
   if (it.type === 'potion' || it.type === 'food') { const w = potionWait(id); return w ? ['Use', false, w] : ['Use', true]; }
   if (isGear(id)) return [spareCopies(id) > 0 ? 'Equip' : 'Unequip', true];
   if (it.type === 'junk' && it.edible) return noNeed(id) ? ['Eat', false, 'HP full'] : ['Eat', true];
-  if (it.type === 'bomb') return [null, false, 'Throw it in a fight'];
+  if (it.type === 'bomb' || it.type === 'throw') return [null, false, 'Throw it in a fight (Attack > Item moves)'];
   return [null, false];
 }
 function boxCount() { return G.order.filter((id) => ITEMS[id].type === 'box').reduce((a, id) => a + count(id), 0); }
@@ -2819,7 +2848,7 @@ function renderBag(extra = '') {
     const it = ITEMS[id];
     const [act, ok, note] = itemAction(id);
     const grp = grouped ? itemGroup(id) : -1;
-    const head = grouped && grp !== lastGroup ? `<div class="item-group">${GROUPS[grp]}</div>` : '';
+    const head = grouped && grp !== lastGroup ? `<div class="item-group">${groupName(grp)}</div>` : '';
     lastGroup = grp;
     const eq = isEquipped(id);
     const side = it.type === 'potion' && G.sideFx[id] !== undefined ? ' Side effect: ' + SIDE_EFFECTS[G.sideFx[id]].text : '';
@@ -2885,7 +2914,7 @@ function learnScroll(id) {
   say(`<span class="good">You learned ${esc(MOVES[mv].name)}!</span> ${esc(MOVES[mv].desc)}`);
   bookie(R.pick(['A new move! The Patrons love a training montage.', 'Studying in a safe room. Responsible. Boring. But responsible.']));
   save();
-  renderBag(`<div class="bookie"><img src="${icon(id)}" alt=""><p><b style="color:var(--gold)">NEW MOVE: ${esc(MOVES[mv].name).toUpperCase()}</b><br>${esc(MOVES[mv].desc)} Costs ${MOVES[mv].mp} MP. Find it under Attack in battle.</p></div>`);
+  renderBag(`<div class="bookie"><img src="${icon(id)}" alt=""><p><b style="color:var(--gold)">NEW MOVE: ${esc(MOVES[mv].name).toUpperCase()}</b><br>${esc(MOVES[mv].desc)} Costs ${MOVES[mv].mp} MP. Find it under Attack in battle.${MOVES[mv].cls ? ' Kit items that power up class moves power this one too.' : ''}</p></div>`);
 }
 
 // Drinking or eating an item.
@@ -2957,9 +2986,10 @@ function consume(id) {
     G.radar = (G.radar > 0 ? G.radar : 0) + it.radar * (hasPerk('nerd') ? 2 : 1);
     say(`<span class="good">Mob Radar on!</span> Every mob shows on your map for ${Math.round(G.radar)} seconds. Pausing stops the clock.`);
   }
+  if (it.fx) kitUse(it.fx, s);
   if (heal) { G.hp = Math.min(s.maxHp, G.hp + heal); say(`<span class="good">+${heal} HP</span>`); if (B) popHero('+' + heal, '#6bbf59'); }
   if (it.mana) { const mana = Math.round(it.mana * (isR('merfolk') && it.type === 'potion' ? 1.4 : 1)); G.mp = Math.min(s.maxMp, G.mp + mana); say(`<span class="good">+${mana} MP</span>`); }
-  if (it.type === 'potion') {
+  if (it.type === 'potion' && !it.kit) {
     if (G.sideFx[id] === undefined) {
       G.sideFx[id] = makeRng(G.seed + id.length * 31 + id.charCodeAt(7)).int(0, SIDE_EFFECTS.length - 1);
       say('<b>New side effect discovered!</b>');
@@ -2972,6 +3002,39 @@ function consume(id) {
     if (fx.spdBuff) setBuff('spd', fx.spdBuff);
   }
 }
+// Class kit potions (kits.js). Fight boosts used outside a fight wait for your next one (G.kitNext).
+function kitUse(fx, s) {
+  const z = fsize();
+  if (fx.mpFull) { G.mp = s.maxMp; say('<span class="good">MP full!</span>'); }
+  if (fx.cleanse && B && B.poison) { B.poison = 0; B.poisonDmg = 0; B.burn = false; B.bleed = false; say('<span class="good">Cured!</span> No more poison or bleeding.'); }
+  if (fx.free) { G.freeCast = (G.freeCast || 0) + fx.free; say(`<span class="good">Your next ${fx.free > 1 ? fx.free + ' class moves cost' : 'class move costs'} no MP.</span>`); }
+  if (fx.tokens) { const n = Math.round(R.int(fx.tokens[0], fx.tokens[1]) * z); G.tokens += n; say(n ? `<span class="loot">+${n} tokens</span>` : 'Nothing. Not a single token. Classic.'); }
+  if (fx.hype) addHype(fx.hype);
+  if (fx.invis) {
+    G.invis = (G.invis > 0 ? G.invis : 0) + fx.invis; spotted = null;
+    for (const m of mobsLive) m.sus = 0;
+    if (!B) say(`<span class="good">You're invisible</span> for ${Math.round(G.invis)} seconds. Walk into a mob for a sneak attack.`);
+  }
+  if (fx.radar) { G.radar = (G.radar > 0 ? G.radar : 0) + fx.radar; say(`<span class="good">Mob Radar on</span> for ${Math.round(G.radar)} seconds.`); }
+  if (fx.buff) {
+    for (const [k, v] of Object.entries(fx.buff)) setBuff(k, Math.round(v * z));
+    say(`<span class="good">${Object.entries(fx.buff).map(([k, v]) => '+' + Math.round(v * z) + ' ' + STAT_NAMES[k]).join(', ')}</span> ${B ? 'for this fight' : 'for your next fight'}.`);
+  }
+  const boost = { skillPow: fx.skillPow || 0, shield: Math.round((fx.shield || 0) * z), parry: fx.parry ? 1 : 0, regen: Math.round((fx.regen || 0) * z) };
+  if (!boost.skillPow && !boost.shield && !boost.parry && !boost.regen) return;
+  if (B) applyKitBoost(boost);
+  else {
+    const n = (G.kitNext = G.kitNext || {});
+    for (const k in boost) n[k] = (n[k] || 0) + boost[k];
+    say('It kicks in when your next fight starts.');
+  }
+}
+function applyKitBoost(b) {
+  if (b.skillPow) { B.skillPow = (B.skillPow || 0) + b.skillPow; say(`<span class="good">Class moves +${b.skillPow}% power</span> this fight.`); }
+  if (b.shield) { B.shield = (B.shield || 0) + b.shield; popHero('+' + b.shield + ' SHIELD', '#e8dcc0'); say(`A shield soaks the next <b>${B.shield}</b> damage.`); }
+  if (b.parry) { B.parry = 1; say('You ready a parry. The next hit on you is halved and you hit back.'); }
+  if (b.regen) { B.regen = (B.regen || 0) + b.regen; say(`<span class="good">+${b.regen} HP every turn</span> this fight.`); }
+}
 // Potion cooldown: one clock of 15 real seconds, on the map, in the bag and in fights alike.
 // Only the pause menu (or leaving the app) stops it. Screens that show it refresh every second.
 // Mob Radar is not a drink for healing, so it has no cooldown.
@@ -2981,6 +3044,7 @@ function cooled(id) { return ITEMS[id].type === 'potion' && !ITEMS[id].radar && 
 function noNeed(id) {
   const it = ITEMS[id];
   if (!it || it.mystery || it.guide || it.radar || it.safeGuide || it.buff) return false;
+  if (it.fx && Object.keys(it.fx).some((k) => !['heal', 'healPct', 'mana'].includes(k))) return false;
   const heals = !!(it.heal || (it.type === 'junk' && it.edible)), mana = !!it.mana;
   if (!heals && !mana) return false;
   const s = stats();
@@ -3240,6 +3304,7 @@ function beginBattle(enemies, mob) {
   FX = { proj: null, pops: [], bursts: [], heroFlash: 0 };
   B = { enemies, mob, depth: mob ? B_DEPTH : 1, phase: 'menu', turn: 0, buff: { ...(G.buff || {}) }, poison: 0, stolen: [], guard: false };
   G.buff = null;
+  if (G.kitNext) { const k = G.kitNext; G.kitNext = null; applyKitBoost(k); }
   for (const e of B.enemies) rollIntent(e);
   if (FL.rule.id === 'cowards') for (const e of B.enemies) if (!e.boss && !e.traits.includes('cowardly')) e.traits.push('cowardly');
   renderControls();
@@ -3343,14 +3408,20 @@ function fightOptions() {
       const mult = (isR('gnome') ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
       items.push({ id: 'bomb:' + id, label: `${ITEMS[id].name} x${count(id)}`, type: 'BOMB', info: 'Hits every mob. Uses one up.', dmg: Math.round(ITEMS[id].dmg * mult * fsize()), all: true, target: 'all', item: true });
     }
+    if (count(id) > 0 && ITEMS[id].type === 'throw') {
+      const fx = ITEMS[id].fx;
+      items.push({ id: 'throw:' + id, label: `${ITEMS[id].name} x${count(id)}`, type: 'KIT', info: kitFxText(fx, 't') + ' Uses one up.', dmg: fx.dmg ? Math.round(fx.dmg * fsize()) : 0, util: fx.dmg ? null : 'STATUS', all: !!fx.all, target: fx.all ? 'all' : 'one', item: true });
+    }
   }
   const sk = cls().skill;
   const add = (id, mid, def, type, kind) => {
     const e = moveEstimate(kind), l = moveLvl(mid);
-    mana.push({ id, label: def.name + (l > 1 ? ' Lv' + l : ''), type, info: def.desc + ' ' + moveLvlNote(mid) + '.', target: def.target, mp: moveMp(mid, def), dmg: e.dmg ? Math.round(e.dmg * movePow(mid)) : 0, all: e.all, util: e.util });
+    // Kit items can make class moves free (G.freeCast) or stronger this fight (B.skillPow).
+    const classy = type === 'CLASS', pw = classy && B && B.skillPow ? 1 + B.skillPow / 100 : 1;
+    mana.push({ id, label: def.name + (l > 1 ? ' Lv' + l : ''), type, info: def.desc + ' ' + moveLvlNote(mid) + '.', target: def.target, mp: moveMp(mid, def), free: classy && G.freeCast > 0, dmg: e.dmg ? Math.round(e.dmg * movePow(mid) * pw) : 0, all: e.all, util: e.util });
   };
   add('move:class', 'class', sk, 'CLASS', sk.kind);
-  for (const m of G.moves) add('move:' + m, m, MOVES[m], 'SPELL', m);
+  for (const m of G.moves) add('move:' + m, m, MOVES[m], MOVES[m].kind ? 'CLASS' : 'SPELL', MOVES[m].kind || m);
   const total = (o) => (o.dmg || 0) * (o.all ? n : 1);
   free.sort((x, y) => total(y) - total(x));
   items.sort((x, y) => total(y) - total(x));
@@ -3361,8 +3432,8 @@ function fightOptHtml(o) {
   const big = o.util != null && !o.dmg
     ? `<span class="fdmg util">${esc(o.util)}</span>`
     : `<span class="fdmg">${o.dmg}<small>${o.all ? 'EACH' : 'DMG'}</small></span>`;
-  const tag = o.mp ? `<span class="fmp">${o.mp} MP</span>` : '';
-  return `<button class="btn red text fight-opt ${o.mp ? 'mana' : ''}" data-b="act" data-arg="${o.id}" ${o.mp && G.mp < o.mp ? 'disabled' : ''}>
+  const tag = o.free ? '<span class="fmp">FREE</span>' : o.mp ? `<span class="fmp">${o.mp} MP</span>` : '';
+  return `<button class="btn red text fight-opt ${o.mp ? 'mana' : ''}" data-b="act" data-arg="${o.id}" ${o.mp && !o.free && G.mp < o.mp ? 'disabled' : ''}>
     <span class="fmain"><span class="ftop"><b>${esc(o.label)}</b>${tag}${o.all ? '<span class="fall">ALL</span>' : ''}</span><span class="finfo">${esc(o.info)}</span></span>${big}</button>`;
 }
 
@@ -3562,6 +3633,8 @@ async function doPlayer(action, targetId) {
     burst(mid.x, mid.y, 'boom', '#f5c542');
     const mult = (isR('gnome') ? 1.5 : 1) * (hasPerk('demo') ? 1.3 : 1);
     for (const e of alive()) hitEnemy(e, it.dmg * mult * fsize());
+  } else if (action.startsWith('throw:')) {
+    await throwKit(action.slice(6), target);
   } else if (action.startsWith('use:')) {
     const used = action.slice(4);
     consume(used);
@@ -3600,6 +3673,44 @@ async function doPlayer(action, targetId) {
   await enemyTurn();
 }
 
+// Class kit throwables (kits.js): damage that grows with the floor plus a status effect.
+// Bosses shrug off stuns from items and only lose a turn to a blinding item 30% of the time.
+async function throwKit(id, target) {
+  const it = ITEMS[id], fx = it.fx;
+  if (!count(id)) return;
+  const targets = fx.all ? alive() : target ? [target] : [];
+  if (!targets.length) return;
+  removeItem(id);
+  questEvent('bomb');
+  say(`You throw the <b>${esc(it.name)}</b>!`);
+  const col = (it.tint && it.tint.r) || '#f5c542';
+  if (fx.all) { const mid = { x: 160, y: 56 }; await fly(HERO_C, mid, 'bomb', col, 380); burst(mid.x, mid.y, 'boom', col); }
+  else { const tb = enemyBox(target); await fly(HERO_C, { x: tb.cx, y: tb.cy }, 'junk', col, 320); burst(tb.cx, tb.cy, 'star', col); }
+  let dealt = 0;
+  for (const e of targets) {
+    if (!e.alive) continue;
+    if (fx.dmg) {
+      let d = fx.dmg * fsize() * (isR('gnome') ? 1.2 : 1);
+      const low = fx.execute && e.hp <= e.maxHp / 3;
+      if (low) d *= 2;
+      const before = e.hp;
+      hitEnemy(e, d, low ? 'Finisher! ' : '');
+      dealt += before - Math.max(0, e.hp);
+    }
+    if (!e.alive) continue;
+    if (fx.stun) { if (e.boss) say(`${esc(e.full)} shrugs off the stun.`); else { e.frozen = Math.max(e.frozen || 0, fx.stun); say(`${esc(e.full)} is stunned!`); } }
+    if (fx.blind) { if (R.chance(e.boss ? 0.3 : 0.6)) { e.frozen = Math.max(e.frozen || 0, 1); say(`${esc(e.full)} can't see!`); } else say(`${esc(e.full)} blinks it off.`); }
+    if (fx.poison) { e.poison = Math.max(e.poison || 0, fx.poison); say(`${esc(e.full)} is poisoned!`); }
+    if (fx.bleed) { e.bleed = Math.max(e.bleed || 0, fx.bleed); e.bleedDmg = Math.max(e.bleedDmg || 0, Math.round(3 * fsize())); say(`${esc(e.full)} is bleeding!`); }
+    if (fx.mark && !e.marked) { e.marked = true; say(`${esc(e.full)} is marked. Your hits on it do 30% more.`); }
+    if (fx.shred && e.def > 0) { e.def = Math.max(0, e.def - fx.shred); say(`${esc(e.full)} loses ${fx.shred} defense.`); }
+    if (fx.weaken) { const w = Math.round(fx.weaken * fsize()); e.atk = Math.max(1, e.atk - w); say(`${esc(e.full)} hits ${w} weaker.`); }
+  }
+  if (fx.steal) { const t = Math.round(R.int(2, 5) * fsize()) * targets.length; G.tokens += t; say(`You swipe <b>${t}</b> tokens.`); }
+  if (fx.drain && dealt > 0) { const h = Math.max(1, Math.round(dealt * fx.drain / 100)); G.hp = Math.min(stats().maxHp, G.hp + h); popHero('+' + h, '#6bbf59'); say(`<span class="good">+${h} HP</span>`); }
+  if (fx.hype) addHype(fx.hype);
+}
+
 // Move levels (owner request): every use of a mana move earns that move 1 XP, with no max level.
 // Uses needed keep growing: Lv 2 at 6 uses, Lv 3 at 18, Lv 4 at 36, Lv 5 at 60, then 90, 126, 168...
 // Power: +10% per level up to Lv 5, then +5% per level. MP: 1 less at Lv 3, Lv 5 and every 5 levels
@@ -3629,9 +3740,11 @@ async function castMove(id, e) {
   const s = stats();
   const isClass = id === 'class';
   const def = isClass ? cls().skill : MOVES[id];
-  G.mp -= moveMp(id, def);
+  const classy = isClass || !!def.kind;
+  if (classy && G.freeCast > 0) { G.freeCast--; say(`<span class="good">Free cast!</span>${G.freeCast ? ` ${G.freeCast} left.` : ''}`); }
+  else G.mp -= moveMp(id, def);
   B.casting = true;
-  B.movePow = movePow(id);
+  B.movePow = movePow(id) * (classy && B.skillPow ? 1 + B.skillPow / 100 : 1);
   try { await castMoveInner(id, e, s, isClass, def); } finally { B.casting = false; B.movePow = 1; }
   gainMoveXp(id, def);
   questEvent('cast');
@@ -3641,7 +3754,7 @@ async function castMoveInner(id, e, s, isClass, def) {
   const eb = e && enemyBox(e);
   const bolt = async (color) => { if (e) { await fly(HERO_C, { x: eb.cx, y: eb.cy }, 'bolt', color, 320); burst(eb.cx, eb.cy, 'star', color); } };
   say(`You cast <b>${esc(def.name)}</b>!`);
-  if (isClass) {
+  if (isClass || def.kind) {
     // Balanced power numbers shared with moveEstimate (see POW below): P is physical, M is magic.
     const a = () => heroAtk() + R.int(0, 2);
     const M = () => magPow() + R.int(0, 2);
@@ -3760,6 +3873,7 @@ async function enemyTurn() {
     if (G.hp <= 0) break;
   }
   if (B.poison > 0 && G.hp > 0) { const pd = B.poisonDmg || Math.round(2 * fsize()); G.hp -= pd; B.poison--; if (!B.poison) B.poisonDmg = 0; flashHp(); popHero('-' + pd, '#b8e05a'); say(`${B.burn ? 'The grease burns' : B.bleed ? 'You bleed' : 'Poison stings'}. <b>${pd}</b> damage.`); }
+  if (B.regen && G.hp > 0 && G.hp < stats().maxHp) { const h = Math.min(B.regen, stats().maxHp - G.hp); G.hp += h; popHero('+' + h, '#6bbf59'); say(`<span class="good">+${h} HP</span> from your kit.`); }
   for (const e of alive()) if (e.poison > 0 && G.hp > 0) { e.poison--; hitEnemy(e, 2 + Math.floor(stats().mag / 4), 'Venom! '); }
   for (const e of alive()) if (e.bleed > 0 && G.hp > 0) { e.bleed--; hitEnemy(e, e.bleedDmg || 2, 'Bleed! '); }
   for (const e of alive()) rollIntent(e);
@@ -3987,6 +4101,9 @@ function victory() {
     if (R.chance(0.35 + scav)) drops.push(R.pick(['j_wire', 'j_token', 'j_feather', 'j_jelly', 'j_tail', 'j_scrap', 'j_dust']));
     if (e.elite) { drops.push(deep ? 'box_gold' : 'box_silver', rollLoot(deep ? 'box_gold' : 'box_silver').items[0][0]); achieve('elite'); tag('brave'); }
     if (G.encore && !e.boss && R.chance(0.08)) drops.push(R.chance(0.25) ? 'box_gold' : 'box_silver');
+    // Class kit items: mobs sometimes drop one of your class's own items. Bosses often drop a good one.
+    const kd = e.boss ? (R.chance(0.6) && kitPick('gold')) : R.chance(0.04 + scav / 2) && kitPick(deep ? 'silver' : 'rusty');
+    if (kd) drops.push(kd);
   }
   tokens = Math.round(tokens * (1 + 0.1 * (G.bets || []).length) * (G.encore ? 1.25 : 1));
   if (B.mob && B.mob.trap) { drops.push('box_gold'); G.opened.push(B.mob.trap); objIndex.delete(B.mob.x + ',' + B.mob.y); }
