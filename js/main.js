@@ -423,6 +423,72 @@ function updateHud() {
   $('hud-hype').textContent = '▮'.repeat(h) + '▯'.repeat(5 - h);
   $('hud-tokens').textContent = G.tokens;
   questCheck();
+  updateNextStep();
+}
+
+// ---------- NEXT STEP guide bar (playtest: new players had nothing telling them where to go) ----------
+// One line under the HUD with an arrow: heal up, go to the safe room, pick up or turn in quests, the current
+// quest's goal, then the Gatekeeper, the bosses and the stairs. Tap it for the quest's tip.
+const ARROWS = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+function arrowTo(p) {
+  if (!p || !G.pos) return '';
+  const dx = p.x - G.pos.x, dy = p.y - G.pos.y;
+  if (Math.abs(dx) + Math.abs(dy) <= 1) return '•';
+  return ARROWS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
+}
+function nearestOf(list) { return list.slice().sort((a, b) => Math.abs(a.x - G.pos.x) + Math.abs(a.y - G.pos.y) - (Math.abs(b.x - G.pos.x) + Math.abs(b.y - G.pos.y)))[0] || null; }
+function nearestSafe() {
+  const stg = stageAt(FL, G.pos.x);
+  const r = nearestOf((FL.safeRooms || []).filter((x) => x.stage <= stg).map((x) => ({ x: x.cx, y: x.cy, r: x })));
+  return r;
+}
+function nextStep() {
+  if (!G || !FL || FL.tutorial || !G.pos || !FL.stages) return null;
+  const stg = stageAt(FL, G.pos.x), s = stats();
+  const here = roomAt(FL, G.pos.x, G.pos.y);
+  const givers = (FL.questGivers || []).filter((g) => g.stage <= stg);
+  const giverHere = givers.find((g) => roomAt(FL, g.x, g.y) === here);
+  const npc = (g) => ((QUEST_NPCS[G.floor] || [])[g.stage] || { name: 'the quest giver' });
+  if (G.hp < s.maxHp * 0.35 && !inSafe()) {
+    const heal = G.order.find((id) => count(id) > 0 && ITEMS[id].type === 'potion' && (ITEMS[id].heal || ITEMS[id].healPct));
+    return { t: heal ? 'Low HP! Open your Bag and drink a Health Potion' : 'Low HP! Get to a safe room and sleep in the bed', p: heal ? null : nearestSafe() };
+  }
+  const ready = readyQuests();
+  if (ready.length) {
+    const g = giverHere || nearestOf(givers);
+    return { t: `Quest done: ${ready[0].name}. Turn it in with ${g ? npc(g).name : 'a quest giver'}`, p: g };
+  }
+  const offer = offeredBy(stg);
+  if (offer.length && givers.length) {
+    const g = giverHere || nearestOf(givers.filter((x) => x.stage === stg)) || nearestOf(givers);
+    return { t: `New quests: talk to ${npc(g).name} (gold !) in the safe room`, p: g };
+  }
+  const act = activeQuests().filter((q) => q.floor === G.floor && !questReady(q)).sort((a, b) => a.ch - b.ch || floorQuests().indexOf(a) - floorQuests().indexOf(b));
+  if (act.length && act[0].ch <= stg + 1) {
+    const q = act[0];
+    const inRoom = ['sleep', 'craft', 'open', 'learn', 'buy', 'sell', 'upgrade', 'enchant', 'salvage'].includes(q.ev) || q.st === 'worn';
+    const b = q.st === 'boss' ? FL.bosses.find((x) => x.id === q.boss) : null;
+    const mob = q.ev === 'kill' ? nearestOf(mobsLive.filter((m) => !m.still && stageAt(FL, m.x) === stg && (!q.mob || m.members.some((x) => x.type === q.mob)))) : null;
+    return { t: `${q.name}: ${q.goal} (${questProg(q)}/${q.n})`, p: b || mob || (inRoom && !inSafe() ? nearestSafe() : null), tip: q.tip };
+  }
+  const gate = (FL.gates || []).find((g) => g.stage === stg && !G.killed.includes(g.keeper));
+  if (gate) return { t: `Beat the Gatekeeper to open Stage ${stg + 2}`, p: { x: gate.x - 1, y: gate.y } };
+  if (stg < FL.stages.length - 1) return { t: `The gate is open. On to Stage ${stg + 2}`, p: FL.stages[stg + 1].entry && { x: FL.stages[stg + 1].entry.cx, y: FL.stages[stg + 1].entry.cy } };
+  const boss = nearestOf(FL.bosses.filter((b) => !G.bossesDead.includes(b.id)));
+  if (boss) return { t: `Beat ${BOSSES[boss.type].name}`, p: boss };
+  return { t: 'Both bosses are down. Take the stairs!', p: FL.stairs };
+}
+let nextTip = '';
+function updateNextStep() {
+  const el = $('hud-next');
+  if (!el) return;
+  const n = mode === 'map' ? nextStep() : null;
+  el.hidden = !n;
+  if (!n) return;
+  const a = arrowTo(n.p);
+  const html = `<span class="nx-label">NEXT</span>${a ? `<span class="nx-arrow">${a}</span>` : ''}<span class="nx-text">${esc(n.t)}</span>`;
+  if (el.innerHTML !== html) el.innerHTML = html;
+  nextTip = n.tip || '';
 }
 
 // ---------- Screens (overlay) ----------
@@ -1851,20 +1917,15 @@ function enterMap(fresh) {
   } else if (fresh) {
     bookie(G.floor >= 2 ? `Welcome to Floor ${G.floor}: ${fd().name.toUpperCase()}! New mobs, new bosses, same terrible odds.` : R.pick(BOOKIE.welcome));
     say(`<b>Floor rule: ${esc(FL.rule.name).toUpperCase()}.</b> ${esc(FL.rule.text)}`);
-    say('This floor has 4 stages, left to right. Beat the Gatekeeper at the end of each stage to open the next one. Both bosses and the stairs are in Stage 4.');
+    if (G.floor >= 2) say('4 stages, left to right. Beat each Gatekeeper to open the next stage. Both bosses and the stairs are in Stage 4.');
   } else {
     bookie('Welcome back, ' + G.name + '. The cameras never stopped rolling.');
   }
   if (G.upgNote) { say(`<b>${esc(G.upgNote)}</b>`); G.upgNote = ''; }
   flushUnlockNotes();
-  if (!FL.tutorial && !G.skullTip) {
-    G.skullTip = true;
-    say('<b>Tip:</b> the little skull over each mob shows how dangerous it is for you right now. <span style="color:#6bbf59">Green</span> is easy, <span style="color:#f5c542">yellow</span> is risky, <span style="color:#ff4f5e">red</span> means heal up or stay away.');
-  }
-  if (!FL.tutorial && !questState().intro) {
-    G.q.intro = true;
-    bookie('People in the safe rooms have QUESTS for you. Look for a gold ! over their heads. Tap Quests at the bottom to track them.');
-  }
+  // Playtest: new heroes got 5 messages at once. The NEXT STEP bar at the top now does the pointing,
+  // and the skull tip waits until the first mob spots you.
+  if (!FL.tutorial && !questState().intro) G.q.intro = true;
   updateHud();
   renderControls();
   // A class swap waits until it is picked, even if the game is closed on the swap screen.
@@ -1978,6 +2039,8 @@ controls.addEventListener('click', (e) => {
   if (bb && mode === 'battle' && !bb.disabled) battleInput(bb.dataset.b, bb.dataset.arg);
 });
 
+// Tapping the NEXT STEP bar explains how to do the current quest.
+$('hud-next').addEventListener('click', () => { if (nextTip) say('<b>How:</b> ' + esc(nextTip)); else bookie('Just follow the arrow, crawler.'); });
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 controls.addEventListener('pointerdown', (e) => {
   const d = e.target.closest('[data-dir]');
@@ -2139,6 +2202,10 @@ function checkSpotted(dt) {
   spotted = { m, t: 0.9 };
   moveHeld = null;
   say(`<b>${esc(MOBS[m.members[0].type].name)}</b> spotted you! Here it comes!`);
+  if (!G.skullTip) {
+    G.skullTip = true;
+    say('<b>Tip:</b> the skull over a mob shows the danger. <span style="color:#6bbf59">Green</span> easy, <span style="color:#f5c542">yellow</span> risky, <span style="color:#ff4f5e">red</span> heal first or stay away.');
+  }
 }
 
 // True when a and b share a row or column, are close, and nothing but open floor lies between them (corridors).
@@ -2285,7 +2352,7 @@ function moveMobs() {
     for (const [ox, oy] of opts) {
       if (!ox && !oy) continue;
       const nx = m.x + ox, ny = m.y + oy;
-      if (nx === hero.x && ny === hero.y) { if (!spotted) { spotted = { m, t: 0.8 }; moveHeld = null; say(`<b>${esc(MOBS[m.members[0].type].name)}</b> jumps you!`); } return; }
+      if (nx === hero.x && ny === hero.y) { if (!spotted && spotGrace <= 0) { spotted = { m, t: 0.8 }; moveHeld = null; say(`<b>${esc(MOBS[m.members[0].type].name)}</b> jumps you!`); } return; }
       const t = tileAt(FL, nx, ny);
       if (t === T.WALL || t === T.SAFE || t === T.STAIRS || objectAt(nx, ny) || mobAt(nx, ny)) continue;
       m.x = nx; m.y = ny;
@@ -3793,7 +3860,7 @@ function gainXp(n) {
 }
 
 function endBattleReturn() {
-  calmT = 0; regenAcc = 0; guideFrom = -1; safeFrom = -1; spotted = null; spotGrace = 1.5;
+  calmT = 0; regenAcc = 0; guideFrom = -1; safeFrom = -1; spotted = null; spotGrace = 5; // breathing room after a fight (playtest)
   textbox.classList.remove('picking');
   if (B && B.fled) G.buff = null;
   mode = 'map';
@@ -3814,7 +3881,7 @@ function die(reason) {
     <p class="banner red" style="margin-top:40px">YOU DIED</p>
     <p style="text-align:center">${esc(reason)}</p>
     <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${esc(R.pick(BOOKIE.death))}</p></div>
-    <button class="btn red" data-act="reload">RELOAD LAST SAVE</button>
+    <button class="btn red" data-act="reload">WAKE UP IN THE SAFE ROOM</button>
     <button class="btn grey" data-act="quit">BACK TO TITLE</button>`);
 }
 overlayHandlers.reload = () => {
@@ -3822,14 +3889,36 @@ overlayHandlers.reload = () => {
   let ok = false;
   try { ok = loadSlot(slot); } catch (err) { if (window.__loErr) window.__loErr(err); }
   if (!ok) return showTitle();
-  spotGrace = 1.5; calmT = 0;
+  spotGrace = 5; calmT = 0;
   G.deaths++;
   shiftOdds(1.1);
+  // Playtest fix (1000 sim runs): reloading put you back next to the mobs that killed you with the low HP
+  // you had after your last win, so about 1 in 3 reloads died again within 40 seconds. Now you wake up in the
+  // nearest safe room you can reach, fully healed, and the Patrons keep 10% of your tokens as a fee.
+  const fee = respawnInSafeRoom();
   enterMap(false);
-  bookie(G.deaths === 1 ? 'And we are back! Your odds took a hit. The audience remembers.' : `Death number ${G.deaths}. The Patrons have started a side bet on number ${G.deaths + 1}.`);
+  bookie(`${G.deaths === 1 ? 'And we are back!' : `Death number ${G.deaths}.`} Doc patched you up in the safe room. The Patrons took ${fee} tokens for the stretcher.`);
   if (!FL.tutorial) achieve('death');
   save();
 };
+
+// After a death: move to the nearest safe room in this stage (or an earlier one), full HP and MP, lose 10% of tokens.
+function respawnInSafeRoom() {
+  const s = stats();
+  G.hp = s.maxHp; G.mp = s.maxMp;
+  const fee = Math.floor(G.tokens * 0.1);
+  G.tokens -= fee;
+  if (!FL || FL.tutorial || !FL.safeRooms || !G.pos) return fee;
+  const stg = stageAt(FL, G.pos.x);
+  const d = (r) => Math.abs(r.cx - G.pos.x) + Math.abs(r.cy - G.pos.y);
+  const rooms = FL.safeRooms.filter((r) => r.stage <= stg).sort((a, b) => (b.stage === stg) - (a.stage === stg) || d(a) - d(b));
+  for (const r of rooms) {
+    for (let yy = r.y; yy < r.y + r.h; yy++) for (let xx = r.x; xx < r.x + r.w; xx++) {
+      if (tileAt(FL, xx, yy) === T.SAFE && !objectAt(xx, yy)) { G.pos = { x: xx, y: yy }; reveal(); return fee; }
+    }
+  }
+  return fee;
+}
 
 function showFloorClear(note = '') {
   mode = 'title'; lowHpPulse();
@@ -4305,7 +4394,10 @@ function seedQuestHist() {
     for (const mm of m.members || [m]) { const k = questKey('kill', mm.type); h[k] = (h[k] || 0) + 1; }
   }
 }
-function questProg(q) { return Math.min(q.n, q.st ? questStat(q) : Math.max(questState().a[q.id] || 0, questHist(q))); }
+// Playtest (1000 sim runs): 9 of 20 Floor 1 quests were already done the moment you picked them up.
+// Chapter 1 quests still count what you did before taking them (they teach the basics). From chapter 2 on,
+// only what you do after you accept the quest counts.
+function questProg(q) { return Math.min(q.n, q.st ? questStat(q) : Math.max(questState().a[q.id] || 0, q.ch === 1 ? questHist(q) : 0)); }
 function questActive(q) { return q.id in questState().a; }
 function questReady(q) { return questActive(q) && questProg(q) >= q.n; }
 function questDoneIds() { return questState().d; }
