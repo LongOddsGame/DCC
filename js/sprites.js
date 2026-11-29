@@ -234,6 +234,7 @@ const POTION_COLORS = {
   potion_mystery: { r: '#c49af0', R: '#8a4fc9' },
   potion_radar: { r: '#ff5fa2', R: '#8a4fc9', w: '#4fd8e8' },
   potion_path: { r: '#b8e05a', R: '#2f7a3c', w: '#fff6e0' },
+  potion_invis: { r: '#c9c3da', R: '#5a5373', w: '#fff6e0' },
 };
 
 const ARMOR_COLORS = {
