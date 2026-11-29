@@ -2472,6 +2472,20 @@ function objectAt(x, y) { const o = objIndex.get(x + ',' + y) || null; if (o) la
 function mobAt(x, y) { return mobsLive.find((m) => m.x === x && m.y === y); }
 function inSafe() { return tileAt(FL, G.pos.x, G.pos.y) === T.SAFE; }
 
+// Sneaking pays (playtest, 2026-11-29: sneakers skipped fights, so they reached the bosses under-leveled).
+// Walk right past a mob without it noticing, while sneaking or invisible, and get 40% of its XP, once per mob.
+function slipPast() {
+  if (!(sneaking || G.invis > 0) || FL.tutorial) return;
+  for (const m of mobsLive) {
+    if (m.slipped || m.still || (m.sus || 0) >= 1) continue;
+    if (Math.abs(m.x - G.pos.x) + Math.abs(m.y - G.pos.y) > 1) continue;
+    m.slipped = true;
+    const xp = Math.max(1, Math.round(m.members.reduce((a, x) => a + MOBS[x.type].xp, 0) * 0.4));
+    say(`<span class="good">Slipped past ${esc(MOBS[m.members[0].type].name)}!</span> +${xp} XP`);
+    gainXp(xp);
+    updateHud();
+  }
+}
 function tryStep(dir) {
   const [dx, dy] = DIRS[dir];
   face = dir;
@@ -2486,6 +2500,7 @@ function tryStep(dir) {
   G.pos = { x: nx, y: ny };
   G.steps++;
   reveal();
+  slipPast();
   if (isR('troll') && G.steps % 4 === 0) G.hp = Math.min(stats().maxHp, G.hp + 1);
   const t = tileAt(FL, nx, ny);
   if (t !== T.SAFE && wasSafe) updateBoxPop();
@@ -3269,11 +3284,15 @@ function startBattle(mob, ambush = false) {
   const enemies = mob.members.map((m, i) => makeEnemy(m, i, depth));
   B_DEPTH = depth;
   if (mob.respawn) for (const e of enemies) e.respawn = true;
+  const cut = mob.gate !== undefined ? lossCut('g:' + G.floor + ':' + mob.id) : 0;
+  if (cut) for (const e of enemies) { e.hp = Math.round(e.hp * (1 - cut)); e.maxHp = e.hp; }
   beginBattle(enemies, mob);
+  if (cut) say(`The Gatekeeper is still hurting from last time: ${Math.round(cut * 100)}% less HP.`);
   say(`<b>Fight!</b> ${esc(enemies.map((e) => e.full).join(', '))}`);
   if (ambush) {
     for (const e of enemies) e.frozen = Math.max(e.frozen || 0, 1);
-    say(`<span class="good">Sneak attack!</span> ${mob.sleep ? 'You caught them napping.' : 'They never saw you coming.'} They lose their first turn.`);
+    B.sneak = true;
+    say(`<span class="good">Sneak attack!</span> ${mob.sleep ? 'You caught them napping.' : 'They never saw you coming.'} They lose their first turn, and the win pays 50% more XP.`);
     questEvent('sneak');
   }
   if (mob.champ) bookie('A PATRON\'S CHAMPION! Beat it in 6 turns or less and the Patron pays double.');
@@ -3292,6 +3311,8 @@ function startBossBattle(b) {
   if (b.encore) { e.hp = Math.round(e.hp * 1.4); e.atk = Math.round(e.atk * 1.1); e.xp *= 2; e.name = 'Encore ' + d.name.replace(/^The /, ''); e.full = e.name; }
   // A rival you helped softened this boss up before you got here.
   if (G.rival && G.rival.assist === G.floor && !b.encore) { e.hp = Math.round(e.hp * 0.85); G.rival.assist = 0; say(`${esc(G.rival.name)} already hit it hard before you got here. It has 15% less HP!`); }
+  const cut = b.encore ? 0 : lossCut('b:' + G.floor + ':' + b.id);
+  if (cut) { e.hp = Math.round(e.hp * (1 - cut)); say(`${esc(d.name)} is still hurting from last time: ${Math.round(cut * 100)}% less HP.`); }
   e.maxHp = e.hp;
   beginBattle([e], null);
   bookie(d.announce);
@@ -4087,6 +4108,7 @@ function victory() {
   if (G.encore) xpMult = Math.max(0.5, xpMult) * 1.25;
   xpMult *= 1 + 0.1 * (G.bets || []).length;
   if (FL.rule.id === 'rushhour') xpMult *= 1.25;
+  if (B.sneak) xpMult *= 1.5;
   const deep = G.floor >= 2 || G.lvl >= 5;
   for (const e of B.enemies) {
     const ex = e.xp * xpMult * (e.respawn ? 0.5 : 1);
@@ -4210,8 +4232,20 @@ function endBattleReturn() {
 }
 
 // ---------- Death and floor clear ----------
+// Losing to the same boss or Gatekeeper again and again (playtest, 2026-11-29: a third of failed runs died
+// 12+ times in one spot): each loss takes 10% off its HP next time, up to 30%. Kept across the reload.
+let lastLoss = null;
+function lossKey() {
+  if (!B || FL.tutorial) return null;
+  const boss = B.enemies.find((e) => e.boss);
+  if (boss) return boss.bossId === 'eb' ? null : 'b:' + G.floor + ':' + boss.bossId;
+  if (B.mob && B.mob.gate !== undefined) return 'g:' + G.floor + ':' + B.mob.id;
+  return null;
+}
+function lossCut(k) { return Math.min(0.3, 0.1 * ((G.losses || {})[k] || 0)); }
 function die(reason) {
   if (G.daily) return endDaily(reason);
+  lastLoss = lossKey();
   mode = 'title'; lowHpPulse();
   B = null; prompt = null;
   textbox.classList.remove('picking');
@@ -4231,6 +4265,7 @@ overlayHandlers.reload = () => {
   if (!ok) return showTitle();
   spotGrace = 5; calmT = 0;
   G.deaths++;
+  if (lastLoss) { G.losses = G.losses || {}; G.losses[lastLoss] = (G.losses[lastLoss] || 0) + 1; lastLoss = null; }
   shiftOdds(1.1);
   // Playtest fix (1000 sim runs): reloading put you back next to the mobs that killed you with the low HP
   // you had after your last win, so about 1 in 3 reloads died again within 40 seconds. Now you wake up in the
