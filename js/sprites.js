@@ -260,10 +260,14 @@ export function slotIcon(slot) {
 
 // Small icon for an inventory item, as a data URL for <img> tags.
 const iconCache = new Map();
-export function itemIcon(id, type, rarity = 'common') {
+export function itemIcon(id, type, rarity = 'common', tint = null) {
   if (iconCache.has(id)) return iconCache.get(id);
   let c;
-  if (type === 'box') c = boxSprite(id);
+  // Class kit items are tinted with their class's colors.
+  if (tint && type === 'potion') c = sprite('potion', { r: tint.r, R: tint.R === tint.r ? '#1a1426' : tint.R }, id);
+  else if (tint && type === 'throw') c = sprite('potion', { r: '#5a5373', R: '#1a1426', Y: tint.r, w: tint.R }, id);
+  else if (tint && type === 'scroll') c = sprite('scroll', { r: tint.r, U: tint.R }, id);
+  else if (type === 'box') c = boxSprite(id);
   else if (type === 'scroll') c = sprite('scroll', null, 'scroll');
   else if (type === 'potion') c = sprite('potion', POTION_COLORS[id], id);
   else if (type === 'bomb') c = sprite('potion', { r: '#5a5373', R: '#1a1426', Y: '#ff5fa2', w: '#8b84a3' }, id);
