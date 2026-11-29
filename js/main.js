@@ -2,7 +2,7 @@
 import { R, makeRng, newSeed } from './rng.js?v=__BUILD_VERSION__';
 import { BASE_STATS, JOBS, PERKS, RACES, CLASSES, ITEMS, LOOT, BOX_TOKENS, RARITY, RARITY_ORDER, SIDE_EFFECTS, MOBS, BOSSES, ATTACKS, MOVES, TRAITS, ACHIEVEMENTS, BOOKIE, GEAR_SLOTS, GEAR_TYPES, SLOT_NAMES, STAT_NAMES, RARITY_PRICE, SHOP_TIERS, FLOORS, LAST_FLOOR, CLASS_SWAP_FLOORS, MINIONS, floorDef, floorSize, baseId, RECIPES, SCHOOL_NAMES, ENCHANTS } from './data.js?v=__BUILD_VERSION__';
 import { generateFloor, tutorialFloor, roomAt, makeGroup, isEasyStart, FIRST_SECTION_COLS, walkable, tileAt, stageAt, T, key } from './dungeon.js?v=__BUILD_VERSION__';
-import { sprite, heroSprite, flipped, docSprite, npcSprite, boxSprite, mobSprite, itemIcon, slotIcon } from './sprites.js?v=__BUILD_VERSION__';
+import { sprite, tileArt, tileVariant, heroSprite, flipped, docSprite, npcSprite, boxSprite, mobSprite, itemIcon, slotIcon } from './sprites.js?v=__BUILD_VERSION__';
 import { randomHeroName } from './names.js?v=__BUILD_VERSION__';
 import { QUESTS, QUEST_BY_ID, QUEST_NPCS, QUEST_ACHIEVEMENTS } from './quests.js?v=__BUILD_VERSION__';
 import { SLOT_COUNT, readSlot, writeSlot, deleteSlot, listSlots, exportCode, importCode } from './save.js?v=__BUILD_VERSION__';
@@ -16,6 +16,7 @@ Object.assign(ACHIEVEMENTS, QUEST_ACHIEVEMENTS);
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const ctx = canvas.getContext('2d');
+const PX = 2; // screen pixels per game pixel (double resolution art)
 ctx.imageSmoothingEnabled = false;
 // The game view is 240 game pixels wide. On the map it grows taller to fill the screen (VH rows); battles keep 240x160.
 let VH = 160;
@@ -2190,7 +2191,9 @@ function fitView() {
     const app = $('app');
     textbox.style.bottom = (app.clientHeight - (stageEl.offsetTop + stageEl.offsetHeight) + stageEl.clientTop + 6) + 'px';
   } else textbox.style.bottom = '';
-  if (canvas.height !== want) { canvas.height = want; ctx.imageSmoothingEnabled = false; }
+  // The canvas has 2 real pixels for every game pixel (sharper art); the game still thinks in 240 wide.
+  if (canvas.height !== want * PX || canvas.width !== 240 * PX) { canvas.width = 240 * PX; canvas.height = want * PX; }
+  ctx.setTransform(PX, 0, 0, PX, 0, 0); ctx.imageSmoothingEnabled = false;
   VH = want;
 }
 addEventListener('resize', () => fitView());
@@ -4493,9 +4496,9 @@ function drawQuestGivers(camX, camY, onScreen, bob) {
     if (!onScreen(g) || !seen(g.x, g.y)) continue;
     const npc = QUEST_NPCS[G.floor] && QUEST_NPCS[G.floor][g.stage];
     if (!npc) continue;
-    const gx = Math.round(g.x * 16 - camX), gy = Math.round(g.y * 16 - camY);
-    if (g.board) ctx.drawImage(sprite('board'), gx, gy);
-    else { shadow(gx, gy); ctx.drawImage(npcSprite(npc.name, npc.colors), gx, gy); }
+    const gx = half(g.x * 16 - camX), gy = half(g.y * 16 - camY);
+    if (g.board) ctx.drawImage(sprite('board'), gx, gy, 16, 16);
+    else { shadow(gx, gy); ctx.drawImage(npcSprite(npc.name, npc.colors), gx, gy, 16, 16); }
   }
 }
 // Drawn after the characters so the hero never hides the ! or ?.
@@ -4503,7 +4506,7 @@ function drawQuestMarks(camX, camY, onScreen, bob) {
   for (const g of FL.questGivers || []) {
     if (!onScreen(g) || !seen(g.x, g.y)) continue;
     const m = giverMark(g);
-    if (m) drawMark(Math.round(g.x * 16 - camX) + 5, Math.round(g.y * 16 - camY) - 12 + bob, m === 'new' ? '!' : '?', m === 'busy' ? '#8b84a3' : '#f5c542');
+    if (m) drawMark(half(g.x * 16 - camX) + 5, half(g.y * 16 - camY) - 12 + bob, m === 'new' ? '!' : '?', m === 'busy' ? '#8b84a3' : '#f5c542');
   }
 }
 
@@ -4667,38 +4670,24 @@ function TILE_C() { return (G && G.floor >= 1 ? fd() : FLOORS[1]).colors; }
 function drawTile(x, y, sx, sy) {
   if (!seen(x, y)) { ctx.fillStyle = '#0a0712'; ctx.fillRect(sx, sy, 16, 16); return; }
   const t = tileAt(FL, x, y);
-  if (t === T.WALL) {
-    const below = tileAt(FL, x, y + 1);
-    if (below !== T.WALL) {
-      const w = TILE_C().wall;
-      ctx.fillStyle = w[0]; ctx.fillRect(sx, sy, 16, 16);
-      ctx.fillStyle = w[1]; ctx.fillRect(sx, sy, 16, 2);
-      ctx.fillStyle = w[2];
-      ctx.fillRect(sx, sy + 7, 16, 1); ctx.fillRect(sx + ((x % 2) ? 4 : 11), sy + 2, 1, 5); ctx.fillRect(sx + ((x % 2) ? 11 : 4), sy + 8, 1, 5);
-      ctx.fillStyle = w[3]; ctx.fillRect(sx, sy + 13, 16, 3);
-    } else {
-      ctx.fillStyle = '#140e20'; ctx.fillRect(sx, sy, 16, 16);
-    }
-    return;
-  }
-  if (t === T.SAFE) {
-    const c = TILE_C().safe;
-    ctx.fillStyle = (x + y) % 2 ? c[0] : c[1]; ctx.fillRect(sx, sy, 16, 16);
-    ctx.fillStyle = c[2]; ctx.fillRect(sx + 1, sy + 1, 14, 1);
-  } else {
-    const c = TILE_C().floor;
-    ctx.fillStyle = (x + y) % 2 ? c[0] : c[1]; ctx.fillRect(sx, sy, 16, 16);
-    ctx.fillStyle = c[2]; ctx.fillRect(sx, sy, 16, 1); ctx.fillRect(sx, sy, 1, 16);
-    const d = FL.decor[y * FL.w + x];
-    if (d === 1) { ctx.fillStyle = '#3a6ea5'; ctx.fillRect(sx + 4, sy + 9, 8, 3); ctx.fillStyle = '#6aa0d8'; ctx.fillRect(sx + 5, sy + 9, 3, 1); }
-    if (d === 2) { ctx.fillStyle = '#3b2a4d'; ctx.fillRect(sx + 3, sy + 4, 1, 5); ctx.fillRect(sx + 4, sy + 8, 4, 1); ctx.fillRect(sx + 8, sy + 9, 1, 3); }
-    if (d === 3) { ctx.fillStyle = '#e8dcc0'; ctx.fillRect(sx + 10, sy + 5, 2, 2); ctx.fillStyle = '#c8334a'; ctx.fillRect(sx + 5, sy + 11, 2, 1); }
-  }
-  if (t === T.STAIRS) ctx.drawImage(sprite('stairs'), sx, sy);
+  const v = tileVariant(x, y);
+  let img;
+  if (t === T.WALL) img = tileAt(FL, x, y + 1) !== T.WALL ? tileArt('wall', TILE_C().wall, v) : tileArt('walltop', [], v);
+  else if (t === T.SAFE) img = tileArt('safe', TILE_C().safe, v);
+  else img = tileArt('floor', TILE_C().floor, ((x + y) & 1) | (v & 6), FL.decor[y * FL.w + x] || 0);
+  ctx.drawImage(img, sx, sy, 16, 16);
+  if (t === T.STAIRS) ctx.drawImage(sprite('stairs'), sx, sy, 16, 16);
 }
 
 let frame = 0;
-function shadow(x, y) { ctx.fillStyle = 'rgba(10,7,18,0.35)'; ctx.fillRect(Math.round(x) + 4, Math.round(y) + 14, 8, 2); ctx.fillRect(Math.round(x) + 3, Math.round(y) + 15, 10, 1); }
+// Positions snap to half game pixels: the screen has 2 real pixels per game pixel, so movement is smoother.
+function half(n) { return Math.round(n * PX) / PX; }
+// A soft oval shadow under characters, drawn in half pixels.
+function shadow(x, y) {
+  x = half(x); y = half(y);
+  ctx.fillStyle = 'rgba(10,7,18,0.22)'; ctx.fillRect(x + 2.5, y + 13.5, 11, 2.5); ctx.fillRect(x + 3.5, y + 13, 9, 3.5);
+  ctx.fillStyle = 'rgba(10,7,18,0.2)'; ctx.fillRect(x + 4, y + 14, 8, 1.5);
+}
 function drawMap() {
   const now = performance.now();
   let heroFrame = 0;
@@ -4711,30 +4700,19 @@ function drawMap() {
   const mdt = Math.min(0.1, (now - (drawMap.last || now)) / 1000);
   drawMap.last = now;
   // The camera always keeps you in the middle of the screen, even at the edge of the floor.
-  const camX = Math.round(heroDraw.x + 8 - 120);
-  const camY = Math.round(heroDraw.y + 8 - VH / 2);
+  const camX = half(heroDraw.x + 8 - 120);
+  const camY = half(heroDraw.y + 8 - VH / 2);
   const x0 = Math.floor(camX / 16), y0 = Math.floor(camY / 16), rows = Math.ceil(VH / 16) + 1;
   ctx.fillStyle = '#0a0712'; ctx.fillRect(0, 0, 240, VH);
   for (let y = y0; y <= y0 + rows; y++) for (let x = x0; x <= x0 + 16; x++) drawTile(x, y, x * 16 - camX, y * 16 - camY);
   const bob = (frame >> 4) % 2;
   const onScreen = (p) => p.x >= x0 - 1 && p.x <= x0 + 16 && p.y >= y0 - 1 && p.y <= y0 + rows;
-  const draw = (img, x, y, dy = 0) => ctx.drawImage(img, Math.round(x - camX), Math.round(y - camY + dy));
+  const draw = (img, x, y, dy = 0) => ctx.drawImage(img, half(x - camX), half(y - camY + dy), 16, 16);
   for (const c of FL.chests) if (onScreen(c) && !G.opened.includes(c.id) && seen(c.x, c.y)) draw(boxSprite(c.tier), c.x * 16, c.y * 16);
-  for (const b of FL.benches) if (onScreen(b) && seen(b.x, b.y)) {
-    ctx.fillStyle = '#5b3a29'; ctx.fillRect(b.x * 16 - camX + 1, b.y * 16 - camY + 6, 14, 6);
-    ctx.fillStyle = '#b8693a'; ctx.fillRect(b.x * 16 - camX + 1, b.y * 16 - camY + 5, 14, 2);
-    ctx.fillStyle = '#8b84a3'; ctx.fillRect(b.x * 16 - camX + 4, b.y * 16 - camY + 2, 3, 3);
-  }
+  for (const b of FL.benches) if (onScreen(b) && seen(b.x, b.y)) draw(sprite('bench'), b.x * 16, b.y * 16);
   for (const b of FL.booths) if (onScreen(b) && seen(b.x, b.y)) draw(sprite('bookie'), b.x * 16, b.y * 16, bob);
   for (const b of FL.shops || []) if (onScreen(b) && seen(b.x, b.y)) draw(sprite('shop'), b.x * 16, b.y * 16, 0);
-  for (const b of FL.beds || []) if (onScreen(b) && seen(b.x, b.y)) {
-    const bx = b.x * 16 - camX, by = b.y * 16 - camY;
-    ctx.fillStyle = '#1a1426'; ctx.fillRect(bx + 1, by + 2, 14, 13);
-    ctx.fillStyle = '#5b3a29'; ctx.fillRect(bx + 2, by + 3, 12, 11);
-    ctx.fillStyle = '#fff6e0'; ctx.fillRect(bx + 3, by + 4, 10, 3);
-    ctx.fillStyle = '#3a6ea5'; ctx.fillRect(bx + 3, by + 8, 10, 5);
-    ctx.fillStyle = '#6aa0d8'; ctx.fillRect(bx + 3, by + 8, 10, 1);
-  }
+  for (const b of FL.beds || []) if (onScreen(b) && seen(b.x, b.y)) draw(sprite('bed', { u: '#5b3a29', U: '#8a4b2a' }, 'bed'), b.x * 16, b.y * 16);
   if (onScreen(FL.doc) && seen(FL.doc.x, FL.doc.y)) draw(docSprite(), FL.doc.x * 16, FL.doc.y * 16);
   drawQuestGivers(camX, camY, onScreen, bob);
   for (const g of FL.gates || []) if (onScreen(g) && seen(g.x, g.y) && !G.killed.includes(g.keeper)) {
@@ -4766,10 +4744,10 @@ function drawMap() {
       const img = mobSprite(MOBS[lead.type].sprite, lead.traits);
       shadow(m.px - camX, m.py - camY);
       draw(m.faceLeft ? flipped(img) : img, m.px, m.py, moving ? -1 : ((frame >> 5) + m.id.length) % 2);
-      if (spotted && spotted.m === m) { const ex = Math.round(m.px - camX) + 6, ey = Math.round(m.py - camY) - 9; ctx.fillStyle = '#1a1426'; ctx.fillRect(ex - 1, ey - 1, 6, 10); ctx.fillStyle = '#ff5fa2'; ctx.fillRect(ex, ey, 4, 5); ctx.fillRect(ex, ey + 6, 4, 2); }
-      if (m.elite) { ctx.fillStyle = '#f5c542'; ctx.fillRect(Math.round(m.px - camX) + 6, Math.round(m.py - camY) - 2, 4, 2); }
-      drawDangerSkull(m, Math.round(m.px - camX) - 2, Math.round(m.py - camY) - 3);
-      if (m.members.length > 1) { ctx.fillStyle = '#1a1426'; ctx.fillRect(Math.round(m.px - camX) + 10, Math.round(m.py - camY), 7, 7); ctx.fillStyle = '#ff5fa2'; ctx.font = '7px monospace'; ctx.fillText('' + m.members.length, Math.round(m.px - camX) + 11, Math.round(m.py - camY) + 6); }
+      if (spotted && spotted.m === m) { const ex = half(m.px - camX) + 6, ey = half(m.py - camY) - 9; ctx.fillStyle = '#1a1426'; ctx.fillRect(ex - 1, ey - 1, 6, 10); ctx.fillStyle = '#ff5fa2'; ctx.fillRect(ex, ey, 4, 5); ctx.fillRect(ex, ey + 6, 4, 2); }
+      if (m.elite) { ctx.fillStyle = '#f5c542'; ctx.fillRect(half(m.px - camX) + 6, half(m.py - camY) - 2, 4, 2); }
+      drawDangerSkull(m, half(m.px - camX) - 2, half(m.py - camY) - 3);
+      if (m.members.length > 1) { ctx.fillStyle = '#1a1426'; ctx.fillRect(half(m.px - camX) + 10, half(m.py - camY), 7, 7); ctx.fillStyle = '#ff5fa2'; ctx.font = '8px Tiny5, monospace'; ctx.textAlign = 'left'; ctx.fillText('' + m.members.length, half(m.px - camX) + 11, half(m.py - camY) + 6); }
     } });
   }
   actors.push({ y: heroDraw.y, fn: () => { shadow(heroDraw.x - camX, heroDraw.y - camY); draw(heroSprite(race(), cls(), face, heroFrame, G.sex), heroDraw.x, heroDraw.y, heroFrame ? -1 : 0); } });
@@ -4856,12 +4834,26 @@ function drawFx() {
 }
 
 function drawBattle() {
-  const grd = ctx.createLinearGradient(0, 0, 0, 160);
-  grd.addColorStop(0, '#241a36'); grd.addColorStop(0.55, '#3b2a4d'); grd.addColorStop(0.56, '#4a3d63'); grd.addColorStop(1, '#3b2a4d');
-  ctx.fillStyle = grd; ctx.fillRect(0, 0, 240, 160);
-  ctx.fillStyle = '#5a5373';
-  ellipse(170, 74, 64, 9);
-  ellipse(52, 140, 48, 9);
+  // The fight happens in the floor you are on: its brick wall at the back, its stone floor in front,
+  // darker toward the edges so the fighters stand out.
+  const tc = TILE_C();
+  for (let x = 0; x < 15; x++) {
+    ctx.drawImage(tileArt('walltop', [], tileVariant(x, 1)), x * 16, 0, 16, 16);
+    ctx.drawImage(tileArt('wall', tc.wall, tileVariant(x, 2)), x * 16, 16, 16, 16);
+    ctx.drawImage(tileArt('wall', tc.wall, tileVariant(x, 3)), x * 16, 32, 16, 16);
+    for (let y = 3; y < 10; y++) ctx.drawImage(tileArt('floor', tc.floor, ((x + y) & 1) | (tileVariant(x, y) & 6)), x * 16, y * 16, 16, 16);
+  }
+  const shade = ctx.createLinearGradient(0, 0, 0, 160);
+  shade.addColorStop(0, 'rgba(10,7,18,0.75)'); shade.addColorStop(0.3, 'rgba(10,7,18,0.35)'); shade.addColorStop(0.55, 'rgba(10,7,18,0.2)'); shade.addColorStop(1, 'rgba(10,7,18,0.45)');
+  ctx.fillStyle = shade; ctx.fillRect(0, 0, 240, 160);
+  // Spotlights on the two sides, like a TV set.
+  for (const [cx, cy, rx] of [[170, 74, 64], [52, 140, 48]]) {
+    const spot = ctx.createRadialGradient(cx, cy - 30, 4, cx, cy - 20, rx * 1.1);
+    spot.addColorStop(0, 'rgba(255,246,224,0.16)'); spot.addColorStop(1, 'rgba(255,246,224,0)');
+    ctx.fillStyle = spot; ctx.fillRect(cx - rx * 1.2, 0, rx * 2.4, cy + 12);
+    ctx.fillStyle = 'rgba(10,7,18,0.45)'; ellipse(cx, cy + 1, rx, 9);
+    ctx.fillStyle = 'rgba(255,246,224,0.10)'; ellipse(cx, cy - 1, rx - 4, 6.5);
+  }
   for (const e of B.enemies) {
     if (!e.alive && !e.flash) continue;
     const { x, y, size } = enemyBox(e);
@@ -4918,7 +4910,7 @@ function frameStep(now) {
   const dt = Math.min(0.1, (now - lastT) / 1000);
   lastT = now;
   frame++;
-  ctx.imageSmoothingEnabled = false;
+  ctx.setTransform(PX, 0, 0, PX, 0, 0); ctx.imageSmoothingEnabled = false;
   // Play stats count walking and fighting, not pause menus or a hidden app.
   if (G && FL && !document.hidden && ((mode === 'map' && overlay.hidden) || mode === 'battle')) { statsAcc += dt; if (statsAcc >= 15) recordPlay(); }
   if (G && G.potionCd > 0 && (mode === 'map' || mode === 'battle') && !document.hidden && !overlay.querySelector('.banner-paused')) {
@@ -4989,7 +4981,7 @@ window.__longodds = { get guidePath() { return guidePath; }, get G() { return G;
 canvas.addEventListener('click', (e) => {
   if (mode !== 'map' || !canAct()) return;
   const r = canvas.getBoundingClientRect();
-  const x = ((e.clientX - r.left) * 240) / r.width, y = ((e.clientY - r.top) * canvas.height) / r.height;
+  const x = ((e.clientX - r.left) * 240) / r.width, y = ((e.clientY - r.top) * VH) / r.height;
   if (x >= 240 - 52 - 10 && y <= 34 + 10) openFullMap();
 });
 
