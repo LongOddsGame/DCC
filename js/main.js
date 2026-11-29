@@ -610,7 +610,7 @@ function showTitle() {
   const upd = titleState.update
     ? `<button class="btn gold" data-act="install">Install update ${esc(titleState.update)}</button>`
     : `<button class="btn" data-act="update">CHECK FOR UPDATES</button>`;
-  const sugBtn = `<button class="btn purple" data-act="suggest">SUGGESTIONS BOX</button>`;
+  const sugBtn = `<button class="btn purple" data-act="suggest">💡 IDEAS BOX</button>`;
   showOverlay(`
     <div style="padding-top:14px; display:flex; flex-direction:column; gap:10px; align-items:center">
       <img src="${sprite('bookie').toDataURL()}" alt="" style="width:64px;height:64px;image-rendering:pixelated">
@@ -627,7 +627,7 @@ function showTitle() {
       <button class="btn" data-act="transfer">MOVE A SAVE TO ANOTHER DEVICE</button>
       ${sugBtn}
       <button class="btn grey" data-act="settings">SETTINGS</button>
-      <span class="muted" style="font-size:13px; text-align:center">${statsOn() ? 'Play stats (hero names, progress and play time) and an anonymous visit count are sent to the developer. You can turn this off in Settings.' : 'Play stats are off.'}</span>
+      <span class="muted" style="font-size:13px; text-align:center">${statsOn() ? 'Sends play stats to the developer. Turn off in Settings.' : 'Play stats are off.'}</span>
       <span class="version">Build ${esc(VERSION)}</span>
     </div>`);
 }
@@ -703,11 +703,11 @@ function showTransfer(pasted = '') {
     <h2>MOVE A SAVE</h2>
     ${xfer.msg ? `<p class="note">${esc(xfer.msg)}</p>` : ''}
     <h3 class="sub">SEND FROM THIS DEVICE</h3>
-    <p class="muted" style="font-size:14px; margin:0">Tap Copy code on a hero, then paste the code on your other device. Your hero stays here too.</p>
+    <p class="muted" style="font-size:14px; margin:0">Copy a code. Paste it on your other device.</p>
     <div class="items">${rows}</div>
     ${xfer.code ? `<textarea class="xfer-code" readonly rows="4" onfocus="this.select()">${esc(xfer.code)}</textarea>` : ''}
     <h3 class="sub">LOAD ON THIS DEVICE</h3>
-    <p class="muted" style="font-size:14px; margin:0">Paste a code from your other device. It goes into the first empty slot (${free} free).</p>
+    <p class="muted" style="font-size:14px; margin:0">Paste a code here. ${free} slots free.</p>
     <textarea id="xfer-in" class="xfer-code" rows="4" placeholder="Paste a code here" autocomplete="off" autocapitalize="off" spellcheck="false">${esc(pasted)}</textarea>
     <button class="btn gold" data-act="xferload">LOAD CODE</button>
     <button class="btn grey" data-act="xferback" style="position:sticky; bottom:0">BACK</button>`);
@@ -764,7 +764,7 @@ function handHtml(kind) {
   const sch = (x) => x.cannot && x.cannot.length ? `No ${x.cannot.map((k) => SCHOOL_NAMES[k]).join(', ')}` : 'Any spell';
   return `<div class="cards">${hand.map((h) => {
     if (h.mystery === true) {
-      return `<button class="card mystery" data-act="${kind}" data-id="${h.id}"><span class="nm">❓ MYSTERY CARD</span><span class="ds">Face down. Always a Wild or Jackpot twist. Tap to flip it.</span></button>`;
+      return `<button class="card mystery" data-act="${kind}" data-id="${h.id}"><span class="nm">❓ MYSTERY CARD</span><span class="ds">Always a big twist. Tap to flip.</span></button>`;
     }
     const x = byId(kind === 'race' ? RACES : CLASSES, h.id), t = h.twist, sel = picked === h.id;
     const sub = kind === 'race' ? `Odds +${(x.odds + twistOdds(t)) * 20}` : `${esc(x.skill.name)} · ${esc(sch(x))}`;
@@ -772,17 +772,15 @@ function handHtml(kind) {
   }).join('')}</div>`;
 }
 function wheelHtml() {
-  const odds = ['plain', 'lucky', 'wild', 'jackpot'].map((k) => `<span style="color:${TIERS[k].color}">${TIERS[k].name} ${TIERS[k].weight}%</span>`).join(' · ');
-  return `<p class="muted" style="font-size:13px; margin:0">Every card rolls a twist: ${odds}. Lucky = small bonus. Wild = big bonus with a catch. Jackpot = big bonus, no catch.</p>
-    <button class="btn purple" data-act="respin" ${cr.spins > 0 ? '' : 'disabled'}>🎲 RE-SPIN THIS HAND (${cr.spins} left)</button>
-    <p class="muted" style="font-size:13px; margin:-4px 0 0; text-align:center">A re-spin deals new cards and twists. The card you picked stays.</p>`;
+  return `<p class="muted" style="font-size:13px; margin:0">Twists: <span style="color:${TIERS.lucky.color}">Lucky</span> small bonus · <span style="color:${TIERS.wild.color}">Wild</span> big bonus, a catch · <span style="color:${TIERS.jackpot.color}">Jackpot</span> big bonus</p>
+    <button class="btn purple" data-act="respin" ${cr.spins > 0 ? '' : 'disabled'}>🎲 NEW CARDS (${cr.spins} left)</button>`;
 }
 function bookieHandLine(kind) {
   const hand = kind === 'race' ? cr.raceHand : cr.clsHand;
   const shown = hand.filter((h) => h.mystery !== true);
-  if (shown.some((h) => h.twist.tier === 'jackpot')) return 'A JACKPOT card! The Patrons are sweating. Somebody stop this kid.';
-  if (shown.filter((h) => h.twist.tier === 'wild').length >= 2) return 'Lots of Wild cards. Big upside, big catch. The Patrons love a gamble.';
-  return kind === 'race' ? 'Pick a body. Any body. The mystery card is a gamble, but they always come with a big twist.' : 'Now pick what you do for a living. Down here, I mean.';
+  if (shown.some((h) => h.twist.tier === 'jackpot')) return 'A JACKPOT card! The Patrons are sweating.';
+  if (shown.filter((h) => h.twist.tier === 'wild').length >= 2) return 'Lots of Wild cards. Big bonus, big catch.';
+  return kind === 'race' ? 'Pick a body. Any body.' : 'Now pick what you do for a living. Down here, I mean.';
 }
 // Random names come from names.js (tens of thousands of combos, recent picks avoided).
 function randomName(sex) {
@@ -800,9 +798,9 @@ function renderCreate() {
   if (cr.step === 'who') {
     showOverlay(`
       <button class="btn gold" data-act="quick">⚡ QUICK START</button>
-      <p class="muted" style="font-size:14px; margin-top:-4px; text-align:center">Skip setup. BOOKIE picks a good hero for you and you go straight in.</p>
+      <p class="muted" style="font-size:14px; margin-top:-4px; text-align:center">BOOKIE picks a hero. You jump right in.</p>
       <h2>WHO WERE YOU?</h2>
-      <p class="muted">Before the world started ending, you were just a regular person.</p>
+      <p class="muted">You were a regular person. Then the world ended.</p>
       <div class="preview"><img src="${preview}" alt=""><div style="flex:1">
         <label for="nm">Your name</label>
         <input id="nm" type="text" maxlength="14" autocomplete="off" value="${esc(cr.name)}" placeholder="Type a name">
@@ -818,23 +816,23 @@ function renderCreate() {
     const pick = cr.job && offerFor(cr.job);
     showOverlay(`
       <h2>YOUR OLD JOB</h2>
-      <p class="muted">BOOKIE pulled 8 files that could be yours. Pick one, then keep 2 of its enhancements.</p>
+      <p class="muted">Pick your old job. Then pick 2 perks.</p>
       <div class="cards">${cr.offers.map((o) => { const j = byId(JOBS, o.job); return `<button class="card ${cr.job === o.job ? 'sel' : ''}" data-act="job" data-id="${o.job}"><span class="nm">${cr.job === o.job ? '✓ ' : ''}${esc(j.name)}</span><span class="ds">${esc(j.flavor)}</span></button>`; }).join('')}</div>
-      ${pick ? `<div class="row-between"><h2>PICK 2 ENHANCEMENTS</h2><span class="muted" style="font-size:14px">${cr.perks.length} of 2</span></div>
+      ${pick ? `<div class="row-between"><h2>PICK 2 PERKS</h2><span class="muted" style="font-size:14px">${cr.perks.length} of 2</span></div>
       <div class="cards">${pick.perks.map((pid) => `<button class="card ${cr.perks.includes(pid) ? 'sel' : ''}" data-act="perk" data-id="${pid}"><span class="nm">${cr.perks.includes(pid) ? '✓ ' : ''}${esc(PERKS[pid].name)}</span><span class="ds">${esc(PERKS[pid].desc)}</span></button>`).join('')}</div>` : ''}
       <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn green" data-act="next" ${createReady() ? '' : 'disabled'}>NEXT</button></div>`);
   } else if (cr.step === 'intro') {
     showOverlay(`
       <h2>THE END OF THE WORLD</h2>
-      <div class="job-card"><span class="nm">THE GOAL</span><span class="ds">Beat the 2 bosses on each floor, take the stairs down, and reach the bottom to win.</span></div>
+      <div class="job-card"><span class="nm">THE GOAL</span><span class="ds">Beat 2 bosses. Take the stairs. Reach the bottom.</span></div>
       <div class="story">
-        <p>The world is ending. The ultra rich escaped to sky arks and now bet on regular people crawling a dungeon on live TV. Make it to the bottom and you get a seat on an ark.</p>
+        <p>The world is ending. The rich watch from sky arks.</p><p>They bet on you crawling a dungeon on live TV.</p><p>Reach the bottom and win a seat on an ark.</p>
       </div>
-      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> Welcome to LONG ODDS, ${esc(cr.name.trim())}! Step through the door and become something more... marketable.</p></div>
+      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> Welcome to LONG ODDS, ${esc(cr.name.trim())}! Now become something more... marketable.</p></div>
       <button class="btn red" data-act="next">STEP THROUGH THE DOOR</button>`);
   } else if (cr.step === 'race') {
     showOverlay(`
-      <h2>THE DUNGEON DOOR: PICK A RACE</h2>
+      <h2>PICK A RACE</h2>
       <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${esc(bookieHandLine('race'))}</p></div>
       <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)}</b> ${tierTag(rt)}</p><p class="muted" style="font-size:15px">${esc(r.desc)}</p><p class="muted" style="font-size:14px">${esc(modsText(r.mods))}</p>${twistLineHtml('Race', rt)}</div></div>
       ${handHtml('race')}
@@ -862,7 +860,7 @@ function renderCreate() {
         ${twistLineHtml('Race', rt)}${twistLineHtml('Class', ct)}
         <p style="color:var(--gold); font-size:15px">Starting odds ${oddsStart(r.odds + twistOdds(rt), c.odds + twistOdds(ct))} to 1</p></div></div>
       ${backerPickHtml()}
-      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${r.odds + c.odds + twistOdds(rt) + twistOdds(ct) >= 20 ? 'A long shot! The Patrons love a long shot. Mostly to watch it fail.' : 'A safe pick. Boring, but the Patrons respect a sure thing.'}</p></div>
+      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${r.odds + c.odds + twistOdds(rt) + twistOdds(ct) >= 20 ? 'A long shot! The Patrons love watching those fail.' : 'A safe pick. Boring, but safe.'}</p></div>
       <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn red" data-act="begin">ENTER FLOOR 1</button></div>`);
   }
 }
@@ -873,7 +871,7 @@ function backerPickHtml() {
   const locked = BACKERS.filter((b) => !have.includes(b.id));
   return `<div class="row-between"><h2>PICK A BACKER</h2><span class="muted" style="font-size:14px">${open.length - 1} of ${BACKERS.length - 1} unlocked</span></div>
     <div class="cards">${open.map((b) => `<button class="card ${cr.sponsor === b.id ? 'sel' : ''}" data-act="backer" data-id="${b.id}"><span class="nm">${cr.sponsor === b.id ? '✓ ' : ''}${esc(b.name)}</span><span class="ds">${esc(b.desc)}</span></button>`).join('')}
-    ${locked.map((b) => `<div class="card locked"><span class="nm">🔒 ${esc(b.name)}</span><span class="ds">${esc(b.how)}</span></div>`).join('')}</div>`;
+    </div>${locked.length ? `<details class="locked-list"><summary>🔒 ${locked.length} more to unlock</summary><div class="cards">${locked.map((b) => `<div class="card locked"><span class="nm">🔒 ${esc(b.name)}</span><span class="ds">${esc(b.how)}</span></div>`).join('')}</div></details>` : ''}`;
 }
 Object.assign(overlayHandlers, {
   backer: (_, b) => { cr.sponsor = b.dataset.id; renderCreate(); },
@@ -951,7 +949,7 @@ function pointToBoss(out) {
 }
 function pointToLoot(out) {
   const near = FL.chests.filter((c) => !G.opened.includes(c.id)).map((c) => [c, Math.hypot(c.x - G.pos.x, c.y - G.pos.y)]).sort((a, b) => a[1] - b[1]).slice(0, 3);
-  if (!near.length) return out('Picked clean. Not a single chest left on this floor.');
+  if (!near.length) return out('Picked clean. No chests left.');
   for (const [c] of near) markRect(c.x - 2, c.y - 2, 5, 5);
   out(`${near.length} chest${near.length > 1 ? 's' : ''} marked on your map. The closest is ${whereIs(near[0][0])}.`);
 }
@@ -959,17 +957,17 @@ function pointToLoot(out) {
 function adviceLines() {
   const s = stats();
   const tips = [];
-  if (G.hp < s.maxHp * 0.4) tips.push('You look rough. Drink a potion or get healed before your next fight.');
+  if (G.hp < s.maxHp * 0.4) tips.push('You look rough. Heal before your next fight.');
   const boxes = boxCount();
-  if (boxes) tips.push(`You are carrying ${boxes} loot box${boxes > 1 ? 'es' : ''}. You can open them right here: Bag, then Open all.`);
+  if (boxes) tips.push(`You have ${boxes} loot box${boxes > 1 ? 'es' : ''}. Open them here.`);
   const scrolls = G.order.filter((id) => ITEMS[id].type === 'scroll' && count(id) > 0 && !knownScroll(id));
-  if (scrolls.length) tips.push(`You have ${scrolls.length} scroll${scrolls.length > 1 ? 's' : ''} you have not learned. Learn them here in the safe room.`);
+  if (scrolls.length) tips.push(`You have ${scrolls.length} new scroll${scrolls.length > 1 ? 's' : ''}. Learn them here.`);
   const ups = upgradeCount();
-  if (ups) tips.push(`You have better gear sitting in your bag. Tap Gear, then Equip best.`);
+  if (ups) tips.push(`Better gear is in your bag. Tap Gear, Equip best.`);
   const craftable = RECIPES.filter(canCraft).length;
-  if (craftable) tips.push(`The bench here can make ${craftable} thing${craftable > 1 ? 's' : ''} from your materials right now.`);
+  if (craftable) tips.push(`The bench can make ${craftable} thing${craftable > 1 ? 's' : ''} right now.`);
   const junk = junkList().reduce((a, id) => a + sellableCount(id) * sellPrice(id), 0);
-  if (junk >= 10) tips.push(`You have gear that is worse than what you wear. Penny will pay ${junk} tokens for it.`);
+  if (junk >= 10) tips.push(`Sell your junk to Penny for ${junk} tokens.`);
   if (!FL.tutorial) {
     const left = FL.bosses.filter((b) => !G.bossesDead.includes(b.id)).length;
     tips.push(left ? `${left} boss${left > 1 ? 'es' : ''} still stand between you and the stairs.` : 'Both bosses are down. Find the stairs.');
@@ -1008,10 +1006,10 @@ function talkDoc() {
   const d = G.doc;
   if (!d.met) {
     d.met = true;
-    docLine('Name\'s Marisol Vance. Everyone calls me Doc. I was an ER nurse back when hospitals were a thing.');
+    docLine('I\'m Doc. I was an ER nurse, back when hospitals existed.');
   }
   if (!d.eventDone) {
-    docLine('Quick, this crawler, Jules, is bleeding out and I\'m out of potions. Can you spare a Health Potion?');
+    docLine('Jules is bleeding out! Can you spare a Health Potion?');
     const has = count('potion_heal') > 0;
     talk.opts = [
       { label: 'Give Jules a Health Potion', sub: has ? `You have ${count('potion_heal')}. Doc will remember this.` : 'You do not have one.', color: 'green', disabled: !has, fn: () => {
@@ -1089,10 +1087,10 @@ function docPanel() {
     } }]),
     { label: 'Ask about the show', sub: 'Gossip about the Patrons and BOOKIE.', fn: () => {
       docLine(R.pick([
-        'The Patrons bet on everything. How long you last, who you kill, who you save. Don\'t give them a good show for free.',
-        'BOOKIE runs the cameras and the odds. Lately it\'s been... editorializing. I don\'t think it\'s supposed to do that.',
+        'The Patrons bet on everything. Don\'t give them a free show.',
+        'BOOKIE runs the cameras. Lately it\'s been... adding opinions.',
         'Nobody has ever come back up to tell us if the ark seats are real.',
-        'The sponsor booths? Rich people pay to put their names on them. The gifts are real, though. Take them.',
+        'Sponsor booths are ads. The gifts are real, though.',
       ]));
       docPanel();
     } },
@@ -1120,7 +1118,7 @@ function boothMenu(at, fresh) {
   if (fresh || !talk) {
     save();
     talk = { kind: 'booth', at, lines: [], opts: [] };
-    boothLine(R.pick(['You found a camera booth! Game saved. Now, what can BOOKIE do for its favorite asset?', 'Booth time! Saved your progress. Ask me anything. Some answers are even true.', 'Saved! Lean in close, the Patrons like a confessional.']));
+    boothLine(R.pick(['A camera booth! Game saved. What do you need?', 'Booth time! Saved. Ask me anything.', 'Saved! Lean in close, the Patrons like a confessional.']));
   }
   G.boothGifts = G.boothGifts || [];
   const giftKey = G.floor + ':' + at;
@@ -1143,7 +1141,7 @@ function boothMenu(at, fresh) {
     } },
     { label: 'How are my odds?', sub: `Now ${oddsText()}. Learn what moves them.`, fn: () => {
       boothLine(`You are at ${oddsText()}. ${G.odds > 15 ? 'Long shot. Win flashy fights to bring that down.' : G.odds > 6 ? 'Respectable. The Patrons are paying attention.' : 'A favorite! Do not let it go to your head.'}`);
-      boothLine('Hype fills when you win big, win fast or nearly die. Fill the hype bar and a Patron sends you a Patron\'s Pick box.');
+      boothLine('Win big, win fast or nearly die to fill Hype. Full Hype means a prize box.');
       boothMenu(at);
     } },
   ];
@@ -1379,7 +1377,7 @@ function renderGear(extra = '') {
       <img src="${id ? icon(id) : slotIcon(sl)}" alt="">
       <span class="txt"><span class="sl">${SLOT_NAMES[sl].toUpperCase()}${up ? ' <span class="delta up">▲ UPGRADE</span>' : ''}</span>
       <span class="nm" style="color:${id ? RARITY[ITEMS[id].rarity].color : 'var(--muted)'}">${id ? esc(itemName(id)) : 'Empty'}</span>
-      <span class="ds">${id ? esc(statText(id)) : owned ? owned + ' to choose from' : 'Find gear in loot boxes, the shop or the bench'}</span></span>
+      <span class="ds">${id ? esc(statText(id)) : owned ? owned + ' to choose from' : 'None yet'}</span></span>
       <span class="chev">▶</span></button>`;
   }).join('');
   showOverlay(`
@@ -1404,11 +1402,11 @@ function renderGearPicker(extra = '') {
       <div class="txt"><span class="nm" style="color:${RARITY[it.rarity].color}">${esc(itemName(id))}${count(id) > 1 ? ' x' + count(id) : ''}</span>
       <span class="ds">${esc(statText(id))}. ${esc(it.desc)}<br>${deltaHtml(id)}</span></div>
       <button class="act ${eq ? 'grey' : 'green'}" data-act="${eq ? 'gunequip' : 'gequip'}" data-id="${id}">${eq ? 'Take off' : 'Equip'}</button></div>`;
-  }).join('') || `<p class="muted">You have no ${SLOT_NAMES[sl].toLowerCase()} gear yet. Loot boxes, Penny's shop and the crafting bench all have some.</p>`;
+  }).join('') || `<p class="muted">No ${SLOT_NAMES[sl].toLowerCase()} gear yet. Check boxes, shop or bench.</p>`;
   showOverlay(`
     <div class="row-between"><h2>${SLOT_NAMES[sl].toUpperCase()}</h2><span class="muted" style="font-size:14px">Best first</span></div>
     ${extra}
-    <p class="muted" style="font-size:15px">Wearing: ${cur ? `<b style="color:${RARITY[ITEMS[cur].rarity].color}">${esc(ITEMS[cur].name)}</b> (${esc(statText(cur))})` : 'nothing'}. Green arrows are better than what you wear now, red are worse.</p>
+    <p class="muted" style="font-size:15px">Wearing: ${cur ? `<b style="color:${RARITY[ITEMS[cur].rarity].color}">${esc(ITEMS[cur].name)}</b> (${esc(statText(cur))})` : 'nothing'}. <span style="color:var(--green)">▲ better</span> <span style="color:#ff8a8a">▼ worse</span></p>
     <div class="items">${rows}</div>
     <button class="btn grey" data-act="gback" style="position:sticky; bottom:0">BACK TO ALL SLOTS</button>`);
 }
@@ -1526,16 +1524,16 @@ function shopStock() {
   return { basics, specials };
 }
 function pennyLine() {
-  if (!G.pennyMet) { G.pennyMet = true; return 'Name\'s Penny Ante. I sold phone cases at the mall until the mall fell into a hole. I buy junk, I sell less junk.'; }
+  if (!G.pennyMet) { G.pennyMet = true; return 'Name\'s Penny. I buy junk. I sell less junk.'; }
   const last = G.doc.memory[G.doc.memory.length - 1];
   if (last === 'cruel' && R.chance(0.5)) return 'Word travels down here, killer. Cash up front.';
-  if (last === 'generous' && R.chance(0.5)) return 'Heard you saved Jules. Sweet. Prices are still prices, though.';
+  if (last === 'generous' && R.chance(0.5)) return 'Heard you saved Jules. Prices still apply.';
   if (last === 'creepy' && R.chance(0.5)) return 'Please do not eat anything you have not paid for.';
   if (G.tokens < 10) return 'Window shopping? Bold.';
   return R.pick([
-    'Go deeper and I unlock the good shelf. The Patrons ship fancier stuff to deeper floors.',
-    'Everything is final sale. Also everything might be final, period.',
-    'Sell me your junk. I will sell it back to someone dumber. Not you. Probably.',
+    'Go deeper. The good shelf opens later.',
+    'All sales final. Maybe everything is final.',
+    'Sell me your junk. I won\'t judge. Much.',
   ]);
 }
 // Fold-open sections (shop, quests). Tap a header to fold it shut or open it. Saved with the hero in G.folds.
@@ -1608,20 +1606,20 @@ function renderShop(extra = '', keepScroll = true) {
     const worth = st.specials.filter((id) => !bought.includes(id) && worthBuying(id)).sort((a, b) => gearScore(b) - gearScore(a));
     const rows = [...st.basics.map((id) => [id, false]), ...st.specials.filter((id) => !worth.includes(id)).map((id) => [id, true])];
     body = F('worth', 'Upgrades for you', worth.length,
-      worth.length ? worth.map((id) => shopRow(id, true, bought)).join('') : '<p class="note-sm">Nothing here beats the gear and moves you already have.</p>',
-      { color: 'gold', sub: 'Stronger than what you have' })
+      worth.length ? worth.map((id) => shopRow(id, true, bought)).join('') : '<p class="note-sm">Nothing beats what you have.</p>',
+      { color: 'gold', sub: 'Better than yours' })
       + SHOP_CATS.map(([key, title]) => {
         const list = rows.filter(([id]) => shopCat(id) === key);
         if (!list.length) return '';
         return F(key, title, list.length, list.map(([id, sp]) => shopRow(id, sp, bought)).join(''), { shutByDefault: !['heal', 'mana'].includes(key) });
       }).join('')
-      + `<button class="btn gold" data-act="restock" ${G.tokens < restockCost() ? 'disabled' : ''}>RESTOCK GEAR AND SCROLLS · ${restockCost()} TOKENS</button>`;
+      + `<button class="btn gold" data-act="restock" ${G.tokens < restockCost() ? 'disabled' : ''}>RESTOCK · ${restockCost()} TOKENS</button>`;
   } else if (shopState.tab === 'gym') {
     const cap = trainCap();
-    body = `<p class="shop-info">Penny's cousin runs a gym in the back. Every session makes you stronger for good. Each one costs more than the last. On Floor ${G.floor} you can do up to ${cap} sessions of each.</p>
+    body = `<p class="shop-info">Train to get stronger for good. Up to ${cap} each on this floor.</p>
       <div class="items">${Object.entries(TRAIN).map(([k, t]) => {
         const n = (G.train && G.train[k]) || 0, c = trainCost(k), full = n >= cap;
-        return `<div class="item srow one"><div class="txt"><span class="nm" style="color:var(--gold)">${esc(t.name)} <span class="have">${n}/${cap}</span></span><span class="ds">${esc(t.desc)} for good. You have +${n * t.gain} ${STAT_NAMES[k]} from training.</span></div>
+        return `<div class="item srow one"><div class="txt"><span class="nm" style="color:var(--gold)">${esc(t.name)} <span class="have">${n}/${cap}</span></span><span class="ds">${esc(t.desc)}. Now +${n * t.gain} ${STAT_NAMES[k]}.</span></div>
           <button class="act gold" data-act="train" data-id="${k}" ${full || G.tokens < c ? 'disabled' : ''}>${full ? 'Max for now' : c + ' tokens'}</button></div>`;
       }).join('')}</div>`;
   } else {
@@ -1632,7 +1630,7 @@ function renderShop(extra = '', keepScroll = true) {
     const sellRow = (id) => {
       const it = ITEMS[id];
       return `<div class="item srow"><img src="${icon(id)}" alt="">
-        <div class="txt"><span class="nm" style="color:${RARITY[it.rarity].color}">${esc(it.name)} x${count(id)}${junk.includes(id) ? ' <span class="junk-tag">JUNK</span>' : ''}</span><span class="ds">${isGear(id) ? esc(SLOT_NAMES[it.type] + ': ' + statText(id)) : esc(it.desc)}${boundCount(id) ? ` <b style="color:var(--pink)">${boundCount(id)} from shop boxes can't be sold.</b>` : ''}</span></div>
+        <div class="txt"><span class="nm" style="color:${RARITY[it.rarity].color}">${esc(it.name)} x${count(id)}${junk.includes(id) ? ' <span class="junk-tag">JUNK</span>' : ''}</span><span class="ds">${isGear(id) ? esc(SLOT_NAMES[it.type] + ': ' + statText(id)) : esc(it.desc)}${boundCount(id) ? ` <b style="color:var(--pink)">${boundCount(id)} can't be sold.</b>` : ''}</span></div>
         <div class="sbtns"><button class="act" data-act="sell" data-id="${id}" data-n="1">Sell 1 · ${sellPrice(id)}</button>${sellableCount(id) > 1 ? `<button class="act" data-act="sell" data-id="${id}" data-n="all">Sell all ${sellableCount(id)} · ${sellPrice(id) * sellableCount(id)}</button>` : ''}</div></div>`;
     };
     // Same groups as the Bag, so things are where you expect them. Junk comes first.
@@ -1642,15 +1640,15 @@ function renderShop(extra = '', keepScroll = true) {
       if (!list.length) return '';
       return F('sell' + g, GROUPS[g], list.length, list.map(sellRow).join(''), { color: g === 10 ? 'gold' : '', shutByDefault: g !== 10 });
     }).join('');
-    body = `${junk.length ? `<button class="btn gold" data-act="selljunk">SELL ALL JUNK: ${junk.reduce((a, id) => a + sellableCount(id), 0)} ITEMS FOR ${jv} TOKENS</button>` : ''}
-      <p class="shop-info">Junk is gear weaker than what you wear in that slot, spare copies of gear you wear, and scrolls for moves you know. Crafting materials are never junk. Gear you are wearing is not listed.${boundIds.length ? ` <b style="color:var(--pink)">Penny won't buy back the ${boundIds.reduce((a, id) => a + boundCount(id), 0)} items that came out of her own boxes.</b> Use them, craft with them, or break gear down into Scrap at the bench.` : ''}</p>
+    body = `${junk.length ? `<button class="btn gold" data-act="selljunk">SELL ALL JUNK · ${jv} TOKENS</button>` : ''}
+      <p class="shop-info">Junk is weaker gear and moves you know.${boundIds.length ? ` <b style="color:var(--pink)">Items from her boxes can't be sold.</b>` : ''}</p>
       ${groups || '<p class="muted">Nothing to sell.</p>'}`;
   }
   showOverlay(`
     <div class="row-between"><h2>PENNY'S PAWN</h2><span class="tok">${G.tokens} tokens</span></div>
     <div class="penny-mini"><img src="${sprite('shop').toDataURL()}" alt=""><p><b style="color:var(--gold)">PENNY:</b> ${esc(shopState.line)}</p></div>
     <div class="tabs"><button class="tab ${shopState.tab === 'buy' ? 'on' : ''}" data-act="shoptab" data-id="buy">Buy</button><button class="tab ${shopState.tab === 'sell' ? 'on' : ''}" data-act="shoptab" data-id="sell">Sell</button><button class="tab ${shopState.tab === 'gym' ? 'on' : ''}" data-act="shoptab" data-id="gym">Gym</button><button class="tab" data-act="shopgear">My gear</button></div>
-    ${shopState.tab === 'buy' ? `<p class="shop-info">Penny restocks when you level up or reach a new floor. ${next ? `More supplies and scrolls unlock on Floor ${next.floor} at level ${next.lvl}.` : 'Every shelf is open.'} Tap a shelf to open it.</p>` : ''}
+    ${shopState.tab === 'buy' ? `<p class="shop-info">New stock each level up.${next ? ` More shelves on Floor ${next.floor}, level ${next.lvl}.` : ''}</p>` : ''}
     ${body}
     ${extra ? `<div class="shop-toast">${extra}</div>` : ''}
     <button class="btn grey" data-act="shopclose" style="position:sticky; bottom:0">LEAVE SHOP</button>`);
@@ -1800,7 +1798,7 @@ function renderUpgrade(extra = '') {
   showOverlay(`
     <div class="row-between"><h2>WORKBENCH</h2><span class="tok">${G.tokens} tokens</span></div>
     ${benchTabs()}
-    <p class="muted" style="font-size:15px">Make your gear stronger. Each upgrade adds 10% to every stat on the item. On Floor ${G.floor} you can go up to +${upgCap()}; deeper floors allow more, up to +${UPG_MAX}. Scrap can fill in for up to half the materials. Upgrades apply to every copy of that item you own.</p>
+    <p class="muted" style="font-size:15px">Each upgrade adds 10% to the item's stats. Max +${upgCap()} on this floor.</p>
     <div class="items">${rows}</div>
     ${toastHtml(extra)}
     <button class="btn grey" data-act="benchclose" style="position:sticky; bottom:0">LEAVE BENCH</button>`, 'bench');
@@ -1841,7 +1839,7 @@ function renderEnchant(extra = '') {
   showOverlay(`
     <div class="row-between"><h2>WORKBENCH</h2><span class="tok">${count('j_dust')} Dust · ${G.tokens} tokens</span></div>
     ${benchTabs()}
-    <p class="muted" style="font-size:15px">Enchant your gear with <b style="color:var(--cyan)">Glow Dust</b> (mobs, boxes, Penny, and breaking down silver or better gear). Each piece holds one enchantment, on every copy you own. Enchantments are stronger on deeper floors, so re-enchant as you go down.</p>
+    <p class="muted" style="font-size:15px">Use <b style="color:var(--cyan)">Glow Dust</b> to add one magic boost to gear.</p>
     ${body}
     ${toastHtml(extra)}
     <button class="btn grey" data-act="benchclose" style="position:sticky; bottom:0">LEAVE BENCH</button>`, 'bench');
@@ -1881,14 +1879,14 @@ function renderMovePick(extra = '') {
       <span class="ds">${esc(statText(id))}</span>
       <span class="need">Gets ${what}</span></div>
       <button class="act gold" data-act="movego" data-id="${id}">Move</button></div>`;
-  }).join('') || `<p class="muted">You have no other ${esc(SLOT_NAMES[it.type]).toLowerCase()} gear that would gain from this.</p>`;
+  }).join('') || `<p class="muted">No other ${esc(SLOT_NAMES[it.type]).toLowerCase()} gear to move it to.</p>`;
   const p0 = movePlan(from, from);
   showOverlay(`
     <div class="row-between"><h2>WORKBENCH</h2><span class="tok">${count('j_scrap')} Scrap</span></div>
     ${benchTabs()}
     <div class="item on"><img src="${icon(from)}" alt=""><div class="txt"><span class="nm" style="color:${RARITY[it.rarity].color}">${esc(itemName(from))}${count(from) > 1 ? ' x' + count(from) : ''}</span>
       <span class="ds">${esc(SLOT_NAMES[it.type])}: ${esc(statText(from))}</span></div></div>
-    <p class="muted" style="font-size:15px">Pick the gear that gets this item's upgrades${cur ? ' and enchantment' : ''}. ${count(from) > 1 ? `All ${count(from)} copies` : 'The old piece'} will be broken down for ${p0.n * (SCRAP_YIELD[it.rarity] || 1)} Scrap${p0.dust ? ` and ${p0.dust} Glow Dust` : ''}. Upgrades go up to +${upgCap()} on Floor ${G.floor}. An enchantment only moves to gear that has none.</p>
+    <p class="muted" style="font-size:15px">Pick new gear to get these upgrades. The old piece becomes Scrap.</p>
     <div class="items">${rows}</div>
     ${extra ? `<div class="shop-toast">${extra}</div>` : ''}
     <button class="btn grey" data-act="moveback">BACK</button>
@@ -1906,11 +1904,11 @@ function renderSalvage(extra = '') {
       <span class="need">Gives <span class="ok">${y} Scrap</span> each${canMoveFrom(id) && moveTargets(id).length ? ` · or <span class="ok">move its ${[upgLevel(id) ? '+' + upgLevel(id) : '', enchOf(id) ? 'enchantment' : ''].filter(Boolean).join(' and ')}</span> to newer gear` : ''}</span></div>
       <div class="craft-btns">${canMoveFrom(id) && moveTargets(id).length ? `<button class="act gold" data-act="movepick" data-id="${id}">Move ${upgLevel(id) ? '+' + upgLevel(id) : '✦'}</button>` : ''}<button class="act purple" data-act="salvage" data-id="${id}" data-n="1">Break 1</button>
       ${n > 1 ? `<button class="act purple" data-act="salvage" data-id="${id}" data-n="all">All ${n} · ${y * n}</button>` : ''}</div></div>`;
-  }).join('') || '<p class="muted">No spare gear to break down. Gear you are wearing is never listed.</p>';
+  }).join('') || '<p class="muted">No spare gear to break down.</p>';
   showOverlay(`
     <div class="row-between"><h2>WORKBENCH</h2><span class="tok">${count('j_scrap')} Scrap</span></div>
     ${benchTabs()}
-    <p class="muted" style="font-size:15px">Break spare gear down into <b style="color:var(--gold)">Scrap</b>. On the Upgrade tab, Scrap fills in for up to half of the materials an upgrade needs. Rarer gear gives more: common 1, rusty 2, silver 3, gold 5, patron 8, plus 1 per upgrade level. Silver and better gear also gives <b style="color:var(--cyan)">Glow Dust</b> for enchanting. Replaced an upgraded piece? Tap <b style="color:var(--gold)">Move</b> to break it down and pass its upgrades and enchantment to your new gear of the same kind.</p>
+    <p class="muted" style="font-size:15px">Turn spare gear into <b style="color:var(--gold)">Scrap</b> for upgrades. <b style="color:var(--gold)">Move</b> passes upgrades to new gear.</p>
     <div class="items">${rows}</div>
     ${extra ? `<div class="shop-toast">${extra}</div>` : ''}
     <button class="btn grey" data-act="benchclose" style="position:sticky; bottom:0">LEAVE BENCH</button>`, 'bench');
@@ -1946,7 +1944,7 @@ function renderBench(extra = '') {
     <div class="row-between"><h2>WORKBENCH</h2><span class="muted" style="font-size:14px">${ready} ready to make</span></div>
     ${benchTabs()}
     ${typeTabs}
-    <p class="muted" style="font-size:15px">Mobs drop crafting materials. Bash them together into gear, potions and bombs. New recipes unlock as you level up.${hasPerk('tinkerer') ? ' Tinkerer: every recipe needs one less material.' : ''}</p>
+    <p class="muted" style="font-size:15px">Turn mob drops into gear, potions and bombs.${hasPerk('tinkerer') ? ' Tinkerer: one less material each.' : ''}</p>
     <div class="items">${rows || '<p class="muted">No recipes of this type yet.</p>'}</div>
     ${toastHtml(extra)}
     <button class="btn grey" data-act="benchclose" style="position:sticky; bottom:0">LEAVE BENCH</button>`, 'bench');
@@ -2050,9 +2048,9 @@ function enterMap(fresh) {
   if (FL.tutorial) {
     tut('start');
   } else if (fresh) {
-    bookie(G.floor >= 2 ? `Welcome to Floor ${G.floor}: ${fd().name.toUpperCase()}! New mobs, new bosses, same terrible odds.` : R.pick(BOOKIE.welcome));
+    bookie(G.floor >= 2 ? `Welcome to Floor ${G.floor}: ${fd().name.toUpperCase()}! Same terrible odds.` : R.pick(BOOKIE.welcome));
     say(`<b>Floor rule: ${esc(FL.rule.name).toUpperCase()}.</b> ${esc(FL.rule.text)}`);
-    if (G.floor >= 2) say('4 stages, left to right. Beat each Gatekeeper to open the next stage. Both bosses and the stairs are in Stage 4.');
+    if (G.floor >= 2) say('Go right. Beat each Gatekeeper. Bosses wait in Stage 4.');
   } else {
     bookie('Welcome back, ' + G.name + '. The cameras never stopped rolling.');
   }
@@ -2091,7 +2089,7 @@ function showClassSwap() {
       <p class="muted" style="font-size:14px">${esc(modsText(c.mods))}</p>
       <p style="font-size:15px"><b style="color:var(--gold)">${esc(r.name)}:</b> ${esc(r.desc)}</p>
       <p class="muted" style="font-size:14px">${esc(modsText(r.mods))}</p></div></div>
-    <p class="muted" style="font-size:14px">You keep your level, gear, spells and bag.${G.twists && (G.twists.race || G.twists.cls) ? ' A twist stays with the card it came on, so changing that class or race loses its twist.' : ''} A new class move starts at Lv 1. Spells you already know stay, even ones the new class can't learn.</p>
+    <p class="muted" style="font-size:14px">You keep your level, gear, spells and bag.${G.twists && (G.twists.race || G.twists.cls) ? ' Swapping loses that card\'s twist.' : ''}</p>
     <h2>CLASS</h2>
     <div class="cards">${list.map((x) => `<button class="card ${c.id === x.id ? 'sel' : ''}" data-act="swappick" data-id="${x.id}"><span class="nm">${esc(x.name)}${x.id === cur.id ? ' ★' : ''}</span><span class="ds">${esc(x.skill.name)} · ${esc(sch(x))}</span></button>`).join('')}</div>
     <h2>RACE</h2>
@@ -2361,7 +2359,7 @@ function checkSpotted(dt) {
     x.sus = (x.sus || 0) + dt * (sneaking ? 0.55 : close ? 3 : 1.5);
     if (!G.sneakTip && x.sus > 0.2) {
       G.sneakTip = true;
-      say('<b>Tip:</b> a <b style="color:#f5c542">?</b> over a mob means it has seen something. Step out of its sight, or tap <b>Sneak</b>, and it may lose you.');
+      say('<b>Tip:</b> <b style="color:#f5c542">?</b> means a mob noticed you. Hide or tap <b>Sneak</b>.');
     }
     if (x.sus >= 1 && !m) m = x;
   }
@@ -2392,7 +2390,7 @@ function clearLine(a, b) {
 
 function setSneak(on) {
   sneaking = on;
-  say(on ? '<b>Sneaking.</b> You move slower, and mobs have to be much closer to notice you. Sleeping mobs stay asleep. Walk into a mob that hasn\'t seen you for a <b>sneak attack</b>: it loses its first turn.' : 'You stop sneaking.');
+  say(on ? '<b>Sneaking.</b> Slower, but harder to spot. Bump a mob for a <b>sneak attack</b>.' : 'You stop sneaking.');
   renderControls();
 }
 
@@ -3067,54 +3065,67 @@ function openAllBoxes() {
 }
 
 // ---------- Pause menu ----------
+// Owner (2026-11-29): the old menu was a wall of text. Now it's colored tiles and short lines,
+// with the details folded away under "More about you".
 function openMenu(force = false) {
   if (!force && !canAct()) return;
   moveHeld = null;
   const s = stats();
-  const docWords = { friend: 'Doc trusts you a lot.', warm: 'Doc likes you.', neutral: 'Doc is not sure about you yet.', scared: 'Doc is scared of you.', hostile: 'Doc does not like you.' }[docMood()];
-  const moves = [cls().skill.name + ' (class)', ...G.moves.map((m) => MOVES[m].name)].join(', ');
+  const docWords = { friend: 'Trusts you a lot', warm: 'Likes you', neutral: 'Not sure about you', scared: 'Scared of you', hostile: 'Does not like you' }[docMood()];
   const bossesLeft = FL.bosses.filter((b) => !G.bossesDead.includes(b.id)).length;
+  const xpPct = Math.max(0, Math.min(100, Math.round((G.xp / xpNeed(G.lvl)) * 100)));
+  const tile = (cls, ic, nm, val) => `<div class="pz-tile ${cls}"><span class="pz-ic">${ic}</span><span class="pz-nm">${nm}</span><b>${val}</b></div>`;
+  const moves = [`<b>${esc(cls().skill.name)}</b> <span class="muted">(class)</span>`, ...G.moves.map((m) => `<b>${esc(MOVES[m].name)}</b>`)].join(', ');
+  const perks = (G.perks || []).map((p) => `<li><b>${esc(PERKS[p].name)}:</b> ${esc(PERKS[p].desc)}</li>`).join('');
+  const more = `<ul class="pz-list">
+      <li><b>Moves:</b> ${moves}</li>
+      ${perks}
+      <li><b>${esc(race().name)}:</b> ${esc(race().desc)}</li>
+    </ul>${twistLineHtml('Race', G.twists && G.twists.race)}${twistLineHtml('Class', G.twists && G.twists.cls)}`;
   showOverlay(`
-    <p class="banner banner-paused" style="color:var(--cyan)">PAUSED</p>
-    <p class="muted" style="text-align:center">The game is stopped${G.radar > 0 ? `, including your Mob Radar (${Math.ceil(G.radar)}s left)` : ''}.</p>
-    <h2>${esc(G.name).toUpperCase()}</h2>
-    <p class="muted">${G.sex === 'f' ? 'Female' : 'Male'} ${esc(race().name)} ${esc(cls().name)}, former ${esc(job().name.toLowerCase())}. Level ${G.lvl} (${G.xp} / ${xpNeed(G.lvl)} XP)</p>
-    <div class="stat-list">
-      <span>HP <b>${Math.round(G.hp)} / ${s.maxHp}</b></span><span>MP <b>${Math.round(G.mp)} / ${s.maxMp}</b></span>
-      <span>Attack <b>${s.atk}</b></span><span>Defense <b>${s.def}</b></span>
-      <span>Magic <b>${s.mag}</b></span><span>Speed <b>${s.spd}</b></span>
-      <span>Charisma <b>${s.cha}</b></span><span>Luck <b>${s.luck}</b></span>
-      <span>Odds <b>${oddsText()}</b></span><span>Deaths <b>${G.deaths}</b></span>
-      <span>Kills <b>${G.kills}</b></span>
+    <p class="banner pz-banner"><span class="torch">🔥</span> PAUSED <span class="torch">🔥</span></p>
+    <div class="pz-hero">
+      <img src="${heroSprite(race(), cls(), 'down', 0, G.sex).toDataURL()}" alt="">
+      <div class="pz-who"><b>${esc(G.name)}</b><span>${esc(race().name)} ${esc(cls().name)}</span>
+        <span class="pz-lv">LV ${G.lvl}<span class="pz-xp"><i style="width:${xpPct}%"></i></span></span></div>
     </div>
-    <button class="btn gold" data-act="sheet">CHARACTER SHEET (STR, INT, CHA...)</button>
-    <p><b>Moves:</b> ${esc(moves)}</p>
-    <p><b>Enhancements:</b> ${(G.perks || []).map((p) => `${esc(PERKS[p].name)} (${esc(PERKS[p].desc)})`).join(', ') || 'none'}</p>
-    <p><b>${esc(race().name)}:</b> ${esc(race().desc)}</p>
-    ${twistLineHtml('Race', G.twists && G.twists.race)}${twistLineHtml('Class', G.twists && G.twists.cls)}
-    ${FL.tutorial ? '' : `<p>${FL.stages ? `<b>Stage:</b> ${stageAt(FL, G.pos.x) + 1} of ${FL.stages.length}. ` : ''}<b>Bosses left:</b> ${bossesLeft} of ${FL.bosses.length}. <b>Floor rule:</b> ${esc(FL.rule.name)}. ${esc(FL.rule.text)}</p>`}
-    <p>${G.doc.met ? esc(docWords) : FL.tutorial ? 'You will meet people on the real floors.' : 'You have not met anyone yet. Doc works in the safe room closest to the start.'}</p>
+    <div class="pz-tiles">
+      ${tile('hp', '❤️', 'HP', `${Math.round(G.hp)}/${s.maxHp}`)}${tile('mp', '💧', 'MP', `${Math.round(G.mp)}/${s.maxMp}`)}
+      ${tile('atk', '⚔️', 'ATK', s.atk)}${tile('def', '🛡️', 'DEF', s.def)}
+      ${tile('mag', '✨', 'MAG', s.mag)}${tile('spd', '👟', 'SPD', s.spd)}
+      ${tile('luck', '🍀', 'LUCK', s.luck)}${tile('cha', '💬', 'CHA', s.cha)}
+    </div>
+    ${FL.tutorial ? '' : `<div class="pz-floor">
+      <div class="pz-row"><span>🏰 <b>Floor ${G.floor}</b>${FL.stages ? ` · Stage ${stageAt(FL, G.pos.x) + 1}/${FL.stages.length}` : ''}</span><span>💀 Bosses <b>${bossesLeft}</b></span></div>
+      <div class="pz-rule">📜 <b>${esc(FL.rule.name)}:</b> ${esc(FL.rule.text)}</div>
+    </div>`}
+    <div class="pz-chips">
+      <span class="pz-chip odds">🎲 Odds ${oddsText()}</span><span class="pz-chip">🗡️ ${G.kills} kills</span><span class="pz-chip">⚰️ ${G.deaths} deaths</span>
+      <span class="pz-chip doc">🩺 Doc: ${G.doc.met ? esc(docWords) : 'not met yet'}</span>
+    </div>
     ${activeBetsHtml()}
-    ${G.daily ? `<p><b>Daily Run ${esc(G.daily)}:</b> one life. Score so far <b style="color:var(--gold)">${dailyScore()}</b>.</p>` : ''}
-    <p class="muted">The game saves after every fight you win and when you walk into a safe room.</p>
-    <button class="btn green" data-act="closebag">RESUME</button>
+    ${G.daily ? `<p class="pz-note">📅 <b>Daily Run:</b> one life. Score <b style="color:var(--gold)">${dailyScore()}</b></p>` : ''}
+    ${foldSec('menu_more', 'MORE ABOUT YOU', '', more, { color: 'pz-fold', shutByDefault: true, screen: 'menu' })}
+    <button class="btn green" data-act="closebag">▶ RESUME</button>
+    <button class="btn gold" data-act="sheet">📊 CHARACTER SHEET</button>
     ${FL.tutorial ? '<button class="btn" data-act="skiptut">SKIP THE TUTORIAL</button>' : ''}
-    <button class="btn purple" data-act="suggest">SUGGESTIONS BOX</button>
-    <button class="btn grey" data-act="settings">SETTINGS</button>
-    <button class="btn grey" data-act="quit">QUIT TO TITLE (LOSES PROGRESS SINCE LAST SAVE)</button>
-    <span class="version" style="text-align:center">Build ${esc(VERSION)}</span>`);
+    <div class="grid2"><button class="btn grey" data-act="settings">⚙️ SETTINGS</button><button class="btn purple" data-act="suggest">💡 IDEAS BOX</button></div>
+    <button class="btn red" data-act="quit">🚪 QUIT TO TITLE</button>
+    <p class="muted pz-save">Saves after each win and in safe rooms.</p>
+    <span class="version" style="text-align:center">Build ${esc(VERSION)}</span>`, 'menu');
 }
+foldRedraw.menu = () => openMenu(true);
 // ---------- Character sheet ----------
 const SHEET = [
-  ['atk', 'Strength', 'ATK', 'Damage from punches, weapons and physical skills.'],
-  ['def', 'Toughness', 'DEF', 'Takes damage off every hit you take.'],
-  ['maxHp', 'Vitality', 'Max HP', 'How much damage you can take before you go down.'],
-  ['mag', 'Intelligence', 'MAG', 'Power of spells, magic skills, poison and healing.'],
-  ['maxMp', 'Focus', 'Max MP', 'Mana for class skills and spells.'],
-  ['spd', 'Agility', 'SPD', 'Better odds of running away from fights.'],
-  ['luck', 'Luck', 'LUCK', 'Critical hits and luckier gamble moves.'],
-  ['cha', 'Charisma', 'CHA', 'Cheaper shops, more hype from the crowd, mobs beg sooner, and people trust you faster.'],
-  ['xpPct', 'Fast Learner', 'XP%', 'Bonus experience from every fight.'],
+  ['atk', 'Strength', 'ATK', 'Hit harder with weapons and fists.'],
+  ['def', 'Toughness', 'DEF', 'Take less damage from hits.'],
+  ['maxHp', 'Vitality', 'Max HP', 'Your health. Zero means you go down.'],
+  ['mag', 'Intelligence', 'MAG', 'Stronger spells, poison and healing.'],
+  ['maxMp', 'Focus', 'Max MP', 'Mana for skills and spells.'],
+  ['spd', 'Agility', 'SPD', 'Run away from fights more easily.'],
+  ['luck', 'Luck', 'LUCK', 'More critical hits and lucky gambles.'],
+  ['cha', 'Charisma', 'CHA', 'Cheaper shops, more hype, friendlier people.'],
+  ['xpPct', 'Fast Learner', 'XP%', 'Bonus XP from every fight.'],
 ];
 function statSources() {
   const z = () => Object.fromEntries(Object.keys(BASE_STATS).map((k) => [k, 0]));
@@ -3132,7 +3143,7 @@ let sheetFrom = 'menu';
 function openSheet(from = 'menu') {
   sheetFrom = from;
   const { src, total } = statSources();
-  const names = { base: 'Base', race: race().name, class: cls().name, level: 'Level', perks: 'Enhancements', gear: 'Gear' };
+  const names = { base: 'Base', race: race().name, class: cls().name, level: 'Level', perks: 'Perks', gear: 'Gear' };
   const rows = SHEET.map(([k, nm, short, what]) => {
     const parts = Object.keys(names).filter((n) => n !== 'base' && src[n][k]).map((n) => `<span class="${src[n][k] > 0 ? 'up' : 'down'}">${src[n][k] > 0 ? '+' : ''}${src[n][k]} ${esc(names[n])}</span>`);
     const val = k === 'xpPct' ? `+${total[k]}%` : total[k];
@@ -3152,9 +3163,9 @@ function openSheet(from = 'menu') {
     <p style="font-size:15px"><b style="color:var(--gold)">Kick</b> (no MP): ${esc(moveLvlNote('kick'))}, +${Math.round((movePow('kick') - 1) * 100)}% damage</p>
     <p style="font-size:15px"><b style="color:var(--gold)">${esc(c.skill.name)}</b> (${moveMp('class', c.skill)} MP): ${esc(c.skill.desc)} <span style="color:var(--cyan)">${esc(moveLvlNote('class'))}</span></p>
     ${G.moves.map((m) => `<p style="font-size:15px"><b style="color:var(--gold)">${esc(MOVES[m].name)}</b> (${moveMp(m, MOVES[m])} MP): ${esc(MOVES[m].desc)} <span style="color:var(--cyan)">${esc(moveLvlNote(m))}</span></p>`).join('')}
-    <p class="muted" style="font-size:14px">Moves level up the more you use them, with no max level. Each level needs more uses than the last. +10% power per level up to Lv 5, then +5% per level, and mana moves cost less MP now and then (never below half). Swing/Punch and Kick level up the same way.</p>
+    <p class="muted" style="font-size:14px">Use a move more to level it up.</p>
     <p style="font-size:14px;color:#ff8a8a">${esc(cannotText(c))}</p>
-    <p class="muted" style="font-size:14px">Every level gives +6 HP, +3 MP, +1 STR, +1 INT, and +1 DEF every other level. Gear, enhancements, race and class add the rest.</p>
+    <p class="muted" style="font-size:14px">Each level up: +6 HP, +3 MP, +1 STR, +1 INT.</p>
     <button class="btn grey" data-act="sheetback" style="position:sticky; bottom:0">BACK</button>`);
 }
 overlayHandlers.sheet = () => openSheet('menu');
@@ -4176,11 +4187,11 @@ function showFloorClear(note = '') {
     ${buybackHtml(note)}
     ${encoreOfferHtml()}
     ${G.floor < LAST_FLOOR
-    ? `<p>Next: <b style="color:var(--gold)">Floor ${G.floor + 1}, ${esc(floorDef(G.floor + 1).name)}</b>. New mobs, new bosses, and tougher everything. Your hero, items and tokens come with you.</p>
+    ? `<p>Next: <b style="color:var(--gold)">Floor ${G.floor + 1}, ${esc(floorDef(G.floor + 1).name)}</b>. Tougher mobs. You keep everything.</p>
       ${betsPickHtml()}
       <button class="btn gold" data-act="downstairs">TAKE THE STAIRS TO FLOOR ${G.floor + 1}${(G.nextBets || []).length ? ` (${G.nextBets.length} BET${G.nextBets.length > 1 ? 'S' : ''})` : ''}</button>
       <button class="btn grey" data-act="quit">BACK TO TITLE</button>`
-    : `<p class="muted">Floor ${G.floor + 1} is coming in a future build. Stay for an Encore, try the Daily Run, or start another hero to see a different floor, rule and Doc.</p>
+    : `<p class="muted">Floor ${G.floor + 1} is coming soon. Try an Encore or a new hero.</p>
       <button class="btn" data-act="quit">BACK TO TITLE</button>`}`, 'floorclear');
 }
 // The Patron buyback at the stairs: sell every piece of junk in one tap before going down.
@@ -4190,7 +4201,7 @@ function buybackHtml(note) {
   if (note) return `<p class="note good">${note}</p>`;
   if (!v) return '';
   return `<div class="item"><div class="txt"><span class="nm" style="color:var(--gold)">PATRON BUYBACK</span>
-    <span class="ds">BOOKIE will buy all your junk (${list.reduce((a, id) => a + sellableCount(id), 0)} items: weaker gear, spare copies, scrolls you know) for ${v} tokens before you go down.</span></div>
+    <span class="ds">Sell all ${list.reduce((a, id) => a + sellableCount(id), 0)} junk items before you go.</span></div>
     <button class="act gold" data-act="buyback">Sell · ${v}</button></div>`;
 }
 // Go down to the next floor: a new map, mobs, bosses and rule. Your hero, bag, gear and tokens stay.
@@ -4210,7 +4221,7 @@ function goDownstairs() {
   if (CLASS_SWAP_FLOORS.includes(G.floor) && !G.classChanged) G.classChangeOffer = true;
   enterMap(true);
   achieve('floor' + G.floor);
-  if (G.bets.length) bookie(`Your bets are on: ${G.bets.map((id) => BETS.find((b) => b.id === id).name).join(', ')}. Clear this floor and the Patrons pay out big.`);
+  if (G.bets.length) bookie(`Your bets are on: ${G.bets.map((id) => BETS.find((b) => b.id === id).name).join(', ')}. Clear the floor to cash in.`);
   save();
 }
 
@@ -4231,13 +4242,13 @@ function enemyMods() {
 function betsPickHtml() {
   const on = G.nextBets || [];
   return `<h3 class="sub">PATRON BETS FOR FLOOR ${G.floor + 1} (OPTIONAL)</h3>
-    <p class="muted" style="font-size:14px; margin:0">Each bet makes the next floor harder. Each one pays <b>10% more XP and tokens</b> from every fight there, plus a <b>gold box, tokens and better odds</b> when you clear it.</p>
+    <p class="muted" style="font-size:14px; margin:0">Harder floor, bigger rewards. Each bet adds 10% XP and a gold box.</p>
     <div class="stack">${BETS.map((b) => `<button class="bet ${on.includes(b.id) ? 'on' : ''}" data-act="bet" data-id="${b.id}"><span class="box">${on.includes(b.id) ? '☑' : '☐'}</span><span><span class="nm">${esc(b.name)}</span><span class="ds">${esc(b.desc)}</span></span></button>`).join('')}</div>`;
 }
 function activeBetsHtml() {
   const list = (G.bets || []).map((id) => BETS.find((b) => b.id === id)).filter(Boolean);
-  const enc = G.encore ? '<p><b style="color:var(--pink)">ENCORE:</b> mobs have 35% more HP and hit 20% harder, and pay more. The Encore boss waits by the stairs.</p>' : '';
-  return enc + (list.length ? `<p><b style="color:var(--pink)">Patron Bets on:</b> ${list.map((b) => `${esc(b.name)} (${esc(b.desc)})`).join(' ')}</p>` : '');
+  const enc = G.encore ? '<p class="pz-note">🎤 <b style="color:var(--pink)">Encore:</b> tougher mobs, better pay. Boss waits by the stairs.</p>' : '';
+  return enc + (list.length ? `<p class="pz-note">💰 <b style="color:var(--pink)">Bets on:</b> ${list.map((b) => esc(b.name)).join(', ')}</p>` : '');
 }
 // Paid once, when you reach the stairs with both bosses down.
 function payBets() {
@@ -4258,7 +4269,7 @@ function payBets() {
 function encoreOfferHtml() {
   if (G.encore) return G.encoreBossDead ? '<p class="muted">You already beat this floor\'s Encore boss.</p>' : '';
   return `<div class="item"><div class="txt"><span class="nm" style="color:var(--pink)">STAY FOR AN ENCORE</span>
-    <span class="ds">Stay on this floor. Every mob comes back 35% tougher and pays more XP, tokens and boxes. A tougher Encore boss waits by the stairs with 2 gold boxes.</span></div>
+    <span class="ds">Replay this floor. Tougher mobs, bigger rewards.</span></div>
     <button class="act gold" data-act="encore">Encore!</button></div>`;
 }
 function startEncore() {
@@ -4283,7 +4294,7 @@ function dailyTitleHtml() {
   const best = dailyBest(day);
   const live = cur && cur.daily === day;
   return `<button class="btn purple" data-act="daily">${live ? 'CONTINUE TODAY\'S DAILY RUN' : 'DAILY RUN: ' + esc(day)}</button>
-    <span class="muted" style="font-size:13px; text-align:center">Same floor and hero for everyone today. One life.${best ? ` Your best today: <b style="color:var(--gold)">${best.score}</b>.` : ''}</span>`;
+    <span class="muted" style="font-size:13px; text-align:center">Same hero for everyone today. One life.${best ? ` Your best today: <b style="color:var(--gold)">${best.score}</b>.` : ''}</span>`;
 }
 function floorPts() { return (G.killed || []).filter((id) => id[0] === 'g').length * 30 + (G.bossesDead || []).length * 150 + (G.cleared ? 300 : 0); }
 function dailyScore() { return (G.kills || 0) * 2 + (G.lvl || 1) * 10 + (G.dBank || 0) + floorPts(); }
@@ -4789,7 +4800,7 @@ function renderQuestGiver() {
     ${ready.length ? foldSec('qg_ready', 'Ready to turn in', ready.length, ready.map((q) => questRowHtml(q, 'turnin')).join(''), { color: 'gold', screen: 'qgiver' }) : ''}
     ${offer.length ? foldSec('qg_new', 'New quests', offer.length, `${offer.length > 1 ? `<button class="btn green" data-act="qacceptall">ACCEPT ALL ${offer.length}</button>` : ''}${offer.map((q) => questRowHtml(q, 'accept')).join('')}`, { color: 'green', screen: 'qgiver' }) : ''}
     ${mine.length ? foldSec('qg_mine', 'In progress', mine.length, mine.map((q) => questRowHtml(q, '')).join(''), { screen: 'qgiver' }) : ''}
-    ${!ready.length && !offer.length && !mine.length ? `<p class="muted">Nothing new right now. ${g.stage < 3 ? 'More quests wait in the next stage\'s safe room.' : 'Go finish those bosses.'}</p>` : ''}
+    ${!ready.length && !offer.length && !mine.length ? `<p class="muted">Nothing new right now. ${g.stage < 3 ? 'More in the next safe room.' : 'Go finish those bosses.'}</p>` : ''}
     ${toastHtml(qTalk.note)}
     <button class="btn grey" data-act="qclose" style="position:sticky; bottom:0">LEAVE</button>`, 'qgiver');
 }
@@ -4822,8 +4833,8 @@ function renderQuestLog(extra = '') {
     <div class="row-between"><h2>QUESTS</h2><span class="muted" style="font-size:14px">Floor ${G.floor}</span></div>
     ${fq.length ? `<div class="qfloor"><span>${done.length}/${fq.length} done</span><div class="qbar"><div style="width:${Math.round(100 * done.length / fq.length)}%"></div></div></div>` : ''}
     ${FL.tutorial || !fq.length ? '<p class="muted">No quests here.</p>' : ''}
-    ${ready.length ? F('ready', 'Ready to turn in', ready.length, `<p class="note-sm">Turn these in with any quest giver or job board in a safe room.</p>${ready.map((q) => questRowHtml(q, 'drop')).join('')}`, { color: 'gold' }) : ''}
-    ${F('going', 'In progress', going.length, going.length ? going.map((q) => questRowHtml(q, 'drop')).join('') : `<p class="note-sm">${ready.length ? 'Nothing else in progress.' : 'No quests in progress. Look for a gold ! over someone in a safe room.'}</p>`)}
+    ${ready.length ? F('ready', 'Ready to turn in', ready.length, `<p class="note-sm">Turn in at any safe room quest giver.</p>${ready.map((q) => questRowHtml(q, 'drop')).join('')}`, { color: 'gold' }) : ''}
+    ${F('going', 'In progress', going.length, going.length ? going.map((q) => questRowHtml(q, 'drop')).join('') : `<p class="note-sm">${ready.length ? 'Nothing else in progress.' : 'None yet. Look for a gold ! in safe rooms.'}</p>`)}
     ${fresh.length ? F('fresh', 'Not picked up yet', fresh.length, freshHtml, { shutByDefault: true, sub: 'Talk to these people in safe rooms' }) : ''}
     ${done.length ? F('done', 'Completed', done.length, doneHtml, { color: 'green', shutByDefault: true }) : ''}
     ${toastHtml(extra)}
@@ -4843,7 +4854,7 @@ Object.assign(overlayHandlers, {
   qacceptall: () => {
     const list = offeredBy(qTalk.g.stage);
     list.forEach(acceptQuest);
-    qTalk.note = `<p class="note good">Accepted ${list.length} quests. Tap Quests at the bottom of the map for tips.</p>`;
+    qTalk.note = `<p class="note good">Accepted ${list.length} quests. Tap Quests for tips.</p>`;
     questCheck();
     save();
     renderQuestGiver();
@@ -5307,7 +5318,7 @@ function renderSuggest() {
   }
   showOverlay(`
     <h2>SUGGESTIONS BOX</h2>
-    <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> Got an idea, a bug, or a complaint about the odds? It goes straight to the people who make this show.</p></div>
+    <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> Got an idea or a bug? Tell the show makers.</p></div>
     <label>What kind?</label>
     <div class="tabs">${kinds.map((k) => `<button class="tab ${sugState.kind === k ? 'on' : ''}" data-act="sugkind" data-id="${k}">${k}</button>`).join('')}</div>
     <label for="sugtext">Your suggestion</label>
@@ -5354,8 +5365,8 @@ function renderSettings() {
     <h2>SETTINGS</h2>
     <label>Send play stats to the developer</label>
     <div class="tabs"><button class="tab ${on ? 'on' : ''}" data-act="statsset" data-id="on">On</button><button class="tab ${on ? '' : 'on'}" data-act="statsset" data-id="off">Off</button></div>
-    <p class="muted" style="font-size:15px">When on, the game sends the developer at most one short report a day: your hero names, race, class, level, floor, play time, your name below if you give one, and a random player number (not linked to you). It helps make the game better. Nothing else is sent.</p>
-    <p class="muted" style="font-size:15px">It also adds one to an anonymous visit counter (GoatCounter: no cookies, no names) so the developer can see how many people play.</p>
+    <p class="muted" style="font-size:15px">Once a day: hero names, race, class, level, floor and play time. Plus your name below, if given. Nothing else.</p>
+    <p class="muted" style="font-size:15px">Also counts visits. No cookies, no names.</p>
     <label for="setname">Your name (optional)</label>
     <input id="setname" type="text" maxlength="30" autocomplete="off" value="${esc(playerName())}" placeholder="Leave blank to stay anonymous">
     <button class="btn green" data-act="setback">${setFrom === 'menu' ? 'BACK TO GAME' : 'BACK TO TITLE'}</button>`);

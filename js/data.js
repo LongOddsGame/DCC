@@ -45,7 +45,7 @@ export const PERKS = {
   bosshunter: { name: 'Boss Hunter', desc: 'Deal 20% more damage to bosses.' },
   adrenaline: { name: 'Adrenaline', desc: 'Your attacks deal 25% more while you are under half health.' },
   escape: { name: 'Escape Artist', desc: 'Running away from normal fights works far more often.' },
-  stubborn: { name: 'Too Stubborn to Die', desc: 'Once per floor, a blow that would knock you out leaves you at 1 health.' },
+  stubborn: { name: 'Too Stubborn to Die', desc: 'Once per floor, survive a knockout at 1 HP.' },
   frugal: { name: 'Frugal Caster', desc: 'Spells and class moves cost 1 less MP.' },
 };
 
@@ -109,7 +109,7 @@ export const RACES = [
   // ----- More races (owner asked for more). feat adds pixels to the hero sprite: [x, y, palette letter] per view. -----
   { id: 'minotaur', name: 'Minotaur', desc: 'Charges in horns first. Your first weapon hit in every fight deals 50% more damage.', mods: { maxHp: 8, atk: 2, mag: -2, cha: -1 }, odds: 8, skin: '#8a4b2a', shade: '#5b3a29', hair: '#1a1426',
     feat: { all: [[3, 2, 'e'], [2, 1, 'e'], [2, 0, 'e'], [12, 2, 'e'], [13, 1, 'e'], [13, 0, 'e']] } },
-  { id: 'catfolk', name: 'Catfolk', desc: 'Nine lives, more or less. Once per floor, a blow that would knock you out leaves you at 1 health.', mods: { spd: 2, luck: 2, maxHp: -4 }, odds: 18, skin: '#f5c542', shade: '#b8862b', hair: '#b8693a',
+  { id: 'catfolk', name: 'Catfolk', desc: 'Nine lives. Once per floor, survive a knockout at 1 HP.', mods: { spd: 2, luck: 2, maxHp: -4 }, odds: 18, skin: '#f5c542', shade: '#b8862b', hair: '#b8693a',
     feat: { all: [[4, 0, 'h'], [4, 1, 'h'], [5, 1, 'n'], [11, 0, 'h'], [11, 1, 'h'], [10, 1, 'n']] } },
   { id: 'golem', name: 'Clay Golem', desc: 'Baked hard. Mob hits deal 15% less damage, but potions heal 25% less.', mods: { def: 2, maxHp: 6, spd: -2, cha: -2 }, odds: 11, skin: '#b8693a', shade: '#8a4b2a', hair: '#8a4b2a',
     feat: { down: [[6, 5, 'y'], [9, 5, 'y'], [8, 3, 'u'], [8, 4, 'u']], left: [[5, 5, 'y'], [7, 3, 'u']], up: [[7, 3, 'u'], [7, 4, 'u']] } },
@@ -120,7 +120,7 @@ export const RACES = [
   { id: 'banshee', name: 'Banshee', desc: 'Wails as you strike. 15% chance your weapon hit stuns a mob for a turn.', mods: { mag: 2, spd: 1, maxHp: -4, cha: -2 }, odds: 24, skin: '#e8dcc0', shade: '#c9c3da', hair: '#fff6e0',
     feat: { down: [[6, 5, 'c'], [9, 5, 'c']], left: [[5, 5, 'c']] } },
   { id: 'centaur', name: 'Centaur', desc: 'Four fast hooves. Running away from a normal fight always works.', mods: { spd: 3, maxHp: 6, atk: 1, cha: -1 }, odds: 12, skin: '#e8a87c', shade: '#b8693a', hair: '#1a1426', over: { o: '#b8693a' } },
-  { id: 'mushroom', name: 'Mushroom Folk', desc: 'A walking toadstool. 20% chance your weapon hit poisons a mob. Spoiled food is just food to you.', mods: { maxHp: 6, luck: 1, spd: -1, cha: -2 }, odds: 18, skin: '#fff6e0', shade: '#e8dcc0', hair: '#c8334a',
+  { id: 'mushroom', name: 'Mushroom Folk', desc: 'A walking toadstool. Weapon hits may poison. Spoiled food is fine.', mods: { maxHp: 6, luck: 1, spd: -1, cha: -2 }, odds: 18, skin: '#fff6e0', shade: '#e8dcc0', hair: '#c8334a',
     feat: { all: [[2, 3, 'h'], [13, 3, 'h'], [2, 4, 'k'], [13, 4, 'k'], [6, 2, 'w'], [9, 2, 'w'], [4, 3, 'w'], [11, 3, 'w']] } },
   // ----- 20 more races (BOOKIE's Wheel update). like: borrows that race's power. pmsg: the battle line for it. -----
   { id: 'kobold', name: 'Kobold', desc: 'Loves shiny things. Grab 3 extra tokens from every mob you defeat.', mods: { maxHp: -4, luck: 2, spd: 1, cha: -1 }, odds: 20, skin: '#c8334a', shade: '#7a1c2e', hair: '#1a1426',
@@ -325,10 +325,10 @@ const BASE_ITEMS = {
   potion_big: { name: 'Big Health Potion', type: 'potion', rarity: 'silver', heal: 60, healPct: 60, desc: 'Heals 60% of your max HP (at least 60).' },
   potion_mana: { name: 'Mana Potion', type: 'potion', rarity: 'common', mana: 12, price: 10, desc: 'Restores 12 MP.' },
   potion_mana_big: { name: 'Big Mana Potion', type: 'potion', rarity: 'silver', mana: 35, price: 26, desc: 'Restores 35 MP.' },
-  potion_path: { name: 'Boss Compass Potion', type: 'potion', rarity: 'rusty', guide: 120, price: 15, desc: 'Draws the way to the nearest boss on your maps for 120 seconds of play.' },
-  potion_safe: { name: 'Safe Room Compass', type: 'potion', rarity: 'rusty', safeGuide: 90, price: 10, desc: 'Draws the way to the nearest safe room you have not visited on your maps for 90 seconds of play.' },
+  potion_path: { name: 'Boss Compass Potion', type: 'potion', rarity: 'rusty', guide: 120, price: 15, desc: 'Shows the way to the nearest boss for 2 minutes.' },
+  potion_safe: { name: 'Safe Room Compass', type: 'potion', rarity: 'rusty', safeGuide: 90, price: 10, desc: 'Shows the way to a new safe room for 90 seconds.' },
   potion_radar: { name: 'Mob Radar Potion', type: 'potion', rarity: 'rusty', radar: 60, price: 12, desc: 'Shows every mob on your map for 60 seconds of play.' },
-  potion_invis: { name: 'Invisibility Potion', type: 'potion', rarity: 'silver', invis: 25, price: 30, desc: 'Mobs can\'t see you or chase you for 25 seconds of play. Drink it in a fight (not a boss) to slip away. Walking into a mob ends it, with a sneak attack.' },
+  potion_invis: { name: 'Invisibility Potion', type: 'potion', rarity: 'silver', invis: 25, price: 30, desc: 'Mobs can\'t see you for 25 seconds. Also escapes fights.' },
   potion_mystery: { name: 'Mystery Potion', type: 'potion', rarity: 'rusty', mystery: true, desc: 'Who knows? Not BOOKIE.' },
   food_pretzel: { name: 'Stale Pretzel', type: 'food', rarity: 'common', heal: 8, desc: 'Heals 8. Crunchy in a bad way.' },
   food_hotdog: { name: 'Station Hot Dog', type: 'food', rarity: 'rusty', heal: 16, desc: 'Heals 16. Do not ask what is in it.' },
@@ -395,7 +395,7 @@ const BASE_ITEMS = {
   j_wire: { name: 'Loose Wires', type: 'junk', rarity: 'common', value: 2, desc: 'Crafting material for the bench.' },
   j_jelly: { name: 'Slime Jelly', type: 'junk', rarity: 'common', value: 3, edible: 6, desc: 'Crafting material. Technically edible.' },
   j_tail: { name: 'Rat Tail', type: 'junk', rarity: 'common', value: 2, edible: 4, desc: 'Crafting material. Technically edible.' },
-  j_scrap: { name: 'Scrap', type: 'junk', rarity: 'common', value: 0, nosell: true, desc: 'From breaking down gear at the bench. Stands in for any missing material when you upgrade gear.' },
+  j_scrap: { name: 'Scrap', type: 'junk', rarity: 'common', value: 0, nosell: true, desc: 'Fills in for missing upgrade materials.' },
   j_dust: { name: 'Glow Dust', type: 'junk', rarity: 'common', value: 4, price: 12, desc: 'Enchanting material. Use it at the workbench (Enchant tab).' },
   j_feather: { name: 'Pigeon Feather', type: 'junk', rarity: 'common', value: 1, desc: 'Crafting material for the bench.' },
   scroll_venom: { name: 'Scroll of Venom Dart', type: 'scroll', rarity: 'rusty', teaches: 'venom', desc: 'Teaches Venom Dart. Learn it in a safe room.' },
@@ -543,21 +543,21 @@ export const MOVES = {
 export const TRAITS = {
   armored: { name: 'Armored', desc: '+3 defense' },
   explosive: { name: 'Explosive', desc: 'Explodes when it dies' },
-  cowardly: { name: 'Cowardly', desc: 'Cowers and loses a turn when hurt' },
+  cowardly: { name: 'Cowardly', desc: 'Loses a turn when hurt' },
   greedy: { name: 'Greedy', desc: 'Steals items' },
-  famous: { name: 'Famous', desc: 'The audience loves seeing it lose' },
+  famous: { name: 'Famous', desc: 'Bonus hype' },
   fast: { name: 'Fast', desc: 'Sometimes acts twice' },
   toxic: { name: 'Toxic', desc: 'Poisons on hit' },
 };
 
 export const FLOOR_RULES = [
-  { id: 'doubleloot', name: 'Double Loot', text: 'Every chest holds twice the loot. Greed is good TV.' },
-  { id: 'cowards', name: 'Cowards Night', text: 'Every mob begs for mercy when hurt. Nobody is listening, but they lose a turn groveling.' },
-  { id: 'hypefest', name: 'Hype Fest', text: 'The audience is hyped. Hype builds twice as fast.' },
-  { id: 'happyhour', name: 'Happy Hour', text: 'Penny is running a special. Everything in her shop is 25% off.' },
-  { id: 'allyoucaneat', name: 'All You Can Eat', text: 'Food heals twice as much on this floor. Dig in.' },
-  { id: 'rushhour', name: 'Rush Hour', text: 'Everything down here is in a hurry. Mobs sometimes act twice, but give 25% more XP.' },
-  { id: 'nofreeparking', name: 'No Free Parking', text: 'Every mob carries a ticket book. Any hit might cost you tokens.' },
+  { id: 'doubleloot', name: 'Double Loot', text: 'Chests hold twice the loot.' },
+  { id: 'cowards', name: 'Cowards Night', text: 'Hurt mobs beg and lose a turn.' },
+  { id: 'hypefest', name: 'Hype Fest', text: 'Hype builds twice as fast.' },
+  { id: 'happyhour', name: 'Happy Hour', text: 'Penny\'s shop is 25% off.' },
+  { id: 'allyoucaneat', name: 'All You Can Eat', text: 'Food heals twice as much.' },
+  { id: 'rushhour', name: 'Rush Hour', text: 'Mobs may act twice. They give 25% more XP.' },
+  { id: 'nofreeparking', name: 'No Free Parking', text: 'Mob hits might cost you tokens.' },
 ];
 
 // ---------- Floors ----------
