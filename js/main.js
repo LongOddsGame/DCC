@@ -3284,10 +3284,13 @@ function startBattle(mob, ambush = false) {
   const enemies = mob.members.map((m, i) => makeEnemy(m, i, depth));
   B_DEPTH = depth;
   if (mob.respawn) for (const e of enemies) e.respawn = true;
-  const cut = mob.gate !== undefined ? lossCut('g:' + G.floor + ':' + mob.id) : 0;
+  const gk = 'g:' + G.floor + ':' + mob.id;
+  const cut = mob.gate !== undefined ? lossCut(gk) : 0;
+  const left = mob.gate !== undefined ? woundLeft(gk) : 1;
   if (cut) for (const e of enemies) { e.hp = Math.round(e.hp * (1 - cut)); e.maxHp = e.hp; }
+  if (left < 1) for (const e of enemies) e.hp = Math.max(1, Math.round(e.maxHp * left));
   beginBattle(enemies, mob);
-  if (cut) say(`The Gatekeeper is still hurting from last time: ${Math.round(cut * 100)}% less HP.`);
+  if (cut || left < 1) say(`The Gatekeeper is still hurting from last time: ${Math.round(left * (1 - cut) * 100)}% HP.`);
   say(`<b>Fight!</b> ${esc(enemies.map((e) => e.full).join(', '))}`);
   if (ambush) {
     for (const e of enemies) e.frozen = Math.max(e.frozen || 0, 1);
@@ -3311,9 +3314,13 @@ function startBossBattle(b) {
   if (b.encore) { e.hp = Math.round(e.hp * 1.4); e.atk = Math.round(e.atk * 1.1); e.xp *= 2; e.name = 'Encore ' + d.name.replace(/^The /, ''); e.full = e.name; }
   // A rival you helped softened this boss up before you got here.
   if (G.rival && G.rival.assist === G.floor && !b.encore) { e.hp = Math.round(e.hp * 0.85); G.rival.assist = 0; say(`${esc(G.rival.name)} already hit it hard before you got here. It has 15% less HP!`); }
-  const cut = b.encore ? 0 : lossCut('b:' + G.floor + ':' + b.id);
-  if (cut) { e.hp = Math.round(e.hp * (1 - cut)); say(`${esc(d.name)} is still hurting from last time: ${Math.round(cut * 100)}% less HP.`); }
+  const bk = 'b:' + G.floor + ':' + b.id;
+  const cut = b.encore ? 0 : lossCut(bk);
+  if (cut) e.hp = Math.round(e.hp * (1 - cut));
   e.maxHp = e.hp;
+  const left = b.encore ? 1 : woundLeft(bk);
+  if (left < 1) e.hp = Math.max(1, Math.round(e.maxHp * left));
+  if (cut || left < 1) say(`${esc(d.name)} is still hurting from last time: ${Math.round(left * (1 - cut) * 100)}% HP.`);
   beginBattle([e], null);
   bookie(d.announce);
   say(esc(d.intro));
@@ -4243,9 +4250,20 @@ function lossKey() {
   return null;
 }
 function lossCut(k) { return Math.min(0.3, 0.1 * ((G.losses || {})[k] || 0)); }
+// Owner (2026-11-29): an easy way to get more chances at a boss. The damage you do sticks: a boss or
+// Gatekeeper that beats you keeps its wounds until the next fight (it never starts below 35% HP), and each
+// loss to a boss earns a Health Potion from the Patrons (3 per boss). So every try gets you closer.
+function lossLeft() {
+  const fs = B.enemies.filter((e) => e.boss || (B.mob && B.mob.gate !== undefined));
+  const max = fs.reduce((a, e) => a + (e.maxHp || e.hp), 0);
+  return max ? fs.reduce((a, e) => a + Math.max(0, e.alive ? e.hp : 0), 0) / max : 1;
+}
+function woundLeft(k) { const w = (G.wounds || {})[k]; return w == null ? 1 : Math.max(0.35, w); }
 function die(reason) {
   if (G.daily) return endDaily(reason);
-  lastLoss = lossKey();
+  const lk = lossKey();
+  lastLoss = lk ? { k: lk, left: lossLeft(), boss: lk[0] === 'b' } : null;
+  const woundNote = lastLoss ? `It still has ${Math.round(Math.max(0.35, lastLoss.left) * 100)}% HP left, and those wounds stick. Come back and finish it.` : '';
   mode = 'title'; lowHpPulse();
   B = null; prompt = null;
   textbox.classList.remove('picking');
@@ -4254,6 +4272,7 @@ function die(reason) {
   showOverlay(`
     <p class="banner red" style="margin-top:40px">YOU DIED</p>
     <p style="text-align:center">${esc(reason)}</p>
+    ${woundNote ? `<p class="note good" style="text-align:center">${woundNote}</p>` : ''}
     <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${esc(R.pick(BOOKIE.death))}</p></div>
     <button class="btn red" data-act="reload">WAKE UP IN THE SAFE ROOM</button>
     <button class="btn grey" data-act="quit">BACK TO TITLE</button>`);
@@ -4265,7 +4284,14 @@ overlayHandlers.reload = () => {
   if (!ok) return showTitle();
   spotGrace = 5; calmT = 0;
   G.deaths++;
-  if (lastLoss) { G.losses = G.losses || {}; G.losses[lastLoss] = (G.losses[lastLoss] || 0) + 1; lastLoss = null; }
+  let lossGift = false;
+  if (lastLoss) {
+    const k = lastLoss.k;
+    G.losses = G.losses || {}; G.losses[k] = (G.losses[k] || 0) + 1;
+    G.wounds = G.wounds || {}; G.wounds[k] = Math.min(G.wounds[k] == null ? 1 : G.wounds[k], lastLoss.left);
+    if (lastLoss.boss && G.losses[k] <= 3) { addItem('potion_heal', 1, true); lossGift = true; }
+    lastLoss = null;
+  }
   shiftOdds(1.1);
   // Playtest fix (1000 sim runs): reloading put you back next to the mobs that killed you with the low HP
   // you had after your last win, so about 1 in 3 reloads died again within 40 seconds. Now you wake up in the
@@ -4274,6 +4300,7 @@ overlayHandlers.reload = () => {
   const fee = respawnInSafeRoom();
   enterMap(false);
   bookie(`${G.deaths === 1 ? 'And we are back!' : `Death number ${G.deaths}.`} Doc patched you up in the safe room. The Patrons took ${fee} tokens for the stretcher.`);
+  if (lossGift) say('<span class="good">The Patrons want a rematch.</span> They sent you a Health Potion. The boss keeps the damage you did.');
   // Rough patch help: 3 deaths in 5 minutes in the same stage and Doc hands you a Big Health Potion,
   // and the mobs leave you alone for 60 seconds.
   const now = G.playTime || 0;
