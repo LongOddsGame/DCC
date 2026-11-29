@@ -1,4 +1,4 @@
-// Pixel art: a 24 color palette and 16x16 sprites drawn from text maps.
+// Pixel art: a 24 color palette and 16x16 sprite maps, rebuilt at 32x32 for the screen (see paint()).
 export const PAL = {
   k: '#1a1426', o: '#5a5373', O: '#8b84a3', w: '#fff6e0', e: '#e8dcc0',
   s: '#f2b48a', S: '#c47a5a', h: '#5b3a29', b: '#3a6ea5', B: '#6aa0d8',
@@ -50,6 +50,8 @@ const MAPS = {
   towtruck: ['................', '.........k......', '........kOk.....', '.......kOk......', '..kkkkkOk.......', '.kyyyykk........', '.kyccyk.kkkk....', '.kycwyk.kOk.....', 'kkyyyykkkkkkkkk.', 'kyyyyyyyyyyyyyk.', 'kyrryyyyyyyyyykk', 'kyyyyyyyyyyyyyyk', 'kkkkkkkkkkkkkkkk', '.kokk.....kokk..', '.kOok.....kOok..', '..kk.......kk...'],
   metermaid: ['....kkkkkkkk....', '...kbbbbbbbbk...', '..kkkkkkkkkkkk..', '....ksssssk.....', '....kckksckk....', '....ksssssk.....', '....ksSRRSk.....', '...kkkssskkk....', '..kbbbbbbbbbk...', '.kbbbyybbbbbbk..', '.ksbbbbbbbbwwwk.', '.ksbbbbbbbbwrwk.', '..kbbbbbbbbwwwk.', '...kbbbkbbbbk...', '...kokk.kkok....', '...kkk...kkk....'],
   board: ['................', '.kkkkkkkkkkkkkk.', '.kuuuuuuuuuuuuk.', '.kuwwwkuUeeeUuk.', '.kuwoowuUeoeUuk.', '.kuwwwwuUeeeUuk.', '.kuwoowuuuuuuuk.', '.kuwwwwuyyyyyuk.', '.kuuuuuuyokoyuk.', '.kueeeeuyyyyyuk.', '.kueooeuuuuuuuk.', '.kueeeeuuuuuuuk.', '.kkkkkkkkkkkkkk.', '...ko......ok...', '...ko......ok...', '...kk......kk...'],
+  bed: ['................', '.kkkkkkkkkkkkkk.', '.kUUUUUUUUUUUUk.', '.kuwwwwwwwwwwuk.', '.kuwwwwwwwwwwuk.', '.kueeeeeeeeeeuk.', '.kuBBBBBBBBBBuk.', '.kubbbbbbbbbbuk.', '.kubbbbbbbbbbuk.', '.kubbBbbbbBbbuk.', '.kubbbbbbbbbbuk.', '.kubbbbbbbbbbuk.', '.kuBBBBBBBBBBuk.', '.kUUUUUUUUUUUUk.', '.kkkkkkkkkkkkkk.', '.kk..........kk.'],
+  bench: ['................', '................', '....kkk.........', '...kOOOk...kk...', '...kOoOk..kyk...', '..kkkOkkkkkYkk..', '.kUUUUUUUUUUUUk.', '.kuuuuuuuuuuuuk.', '.kkkkkkkkkkkkkk.', '..kuk......kuk..', '..kuk......kuk..', '..kukkkkkkkkuk..', '..kuuuuuuuuuuk..', '..kukkkkkkkkuk..', '..kuk......kuk..', '..kkk......kkk..'],
   drone: ['................', '................', '.kkkk......kkkk.', '..kk........kk..', '...k.kkkkkk.k...', '...kkOOOOOOkk...', '....kOkkkkOk....', '....kOkrrkOk....', '....kOkkkkOk....', '....kOOOOOOk....', '.....kwwwwk.....', '.....kwrrwk.....', '.....kwwwwk.....', '......kkkk......', '................', '................'],
 };
 
@@ -62,23 +64,94 @@ export const BOX_COLORS = {
 
 const cache = new Map();
 
+// Sprites are drawn as 16x16 text maps, then rebuilt at 32x32 (double the pixels) when first used:
+// 1) Scale2x rounds off the staircase edges, 2) the outer outline is thinned to 1 pixel with a darker
+// shade of the color inside it, 3) each shape gets a light top-left edge and a shaded bottom-right edge.
+// The game still places sprites on a 16 pixel grid; the screen just has twice the detail now.
+export const SS = 2; // pixels per map pixel
+export const SPX = 16 * SS; // sprite canvas size
+const rgbCache = new Map();
+function rgb(hex) {
+  let v = rgbCache.get(hex);
+  if (!v) {
+    const h = hex.replace('#', '');
+    v = h.length === 3 ? [...h].map((c) => parseInt(c + c, 16)) : [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    rgbCache.set(hex, v);
+  }
+  return v;
+}
+export function mix(hex, toHex, t) {
+  const a = rgb(hex), b = rgb(toHex);
+  return '#' + a.map((c, i) => Math.round(c + (b[i] - c) * t).toString(16).padStart(2, '0')).join('');
+}
+const LIGHT = '#fff6e0', DARK = '#1a1426';
+function scale2x(rows) {
+  const at = (x, y) => (x < 0 || y < 0 || x > 15 || y > 15 ? '.' : rows[y][x]);
+  const out = Array.from({ length: 32 }, () => new Array(32));
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const P = at(x, y), A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+    out[y * 2][x * 2] = C === A && C !== D && A !== B ? A : P;
+    out[y * 2][x * 2 + 1] = A === B && A !== C && B !== D ? B : P;
+    out[y * 2 + 1][x * 2] = D === C && D !== B && C !== A ? C : P;
+    out[y * 2 + 1][x * 2 + 1] = B === D && B !== A && D !== C ? D : P;
+  }
+  return out;
+}
+function paint(rows, over) {
+  const src = rows.map((r) => ((r || '') + '................').slice(0, 16));
+  const big = scale2x(src);
+  const colOf = (ch) => (ch === '.' ? null : (over && over[ch]) || PAL[ch] || null);
+  const col = big.map((r) => r.map(colOf));
+  const N = 32;
+  const empty = (x, y) => x < 0 || y < 0 || x >= N || y >= N || !col[y][x];
+  const edge = (x, y) => empty(x, y) || big[y][x] === 'k';
+  // A 16x16 cell is on the silhouette when its outline pixel touches the outside.
+  const sil = (x, y) => src[y][x] === 'k' && [[0, -1], [1, 0], [0, 1], [-1, 0]].some(([dx, dy]) => {
+    const nx = x + dx, ny = y + dy;
+    return nx < 0 || ny < 0 || nx > 15 || ny > 15 || src[ny][nx] === '.';
+  });
+  const solid = (x, y) => src[y][x] !== '.' && src[y][x] !== 'k';
+  const eye = (x, y) => solid(x, y - 1) && solid(x, y + 1) && solid(x - 1, y) && solid(x + 1, y) && src[y][x - 1] === src[y][x + 1];
+  const res = col.map((r) => r.slice());
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const c = col[y][x];
+    if (!c) continue;
+    if (big[y][x] === 'k') {
+      // A lone dark pixel inside a face is an eye: give it a tiny glint so faces look alive.
+      const sx = x >> 1, sy = y >> 1;
+      if (!(x & 1) && !(y & 1) && sx > 0 && sy > 0 && sx < 15 && sy < 15 && eye(sx, sy)) { res[y][x] = LIGHT; continue; }
+      // Inner half of a thick outline: tint it with the color it wraps (a classic "sel-out" outline).
+      if (!sil(x >> 1, y >> 1)) continue;
+      if (empty(x, y - 1) || empty(x + 1, y) || empty(x, y + 1) || empty(x - 1, y)) continue;
+      let fill = null;
+      for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+        const nx = x + dx, ny = y + dy;
+        if (!empty(nx, ny) && big[ny][nx] !== 'k') { fill = col[ny][nx]; break; }
+      }
+      if (fill) res[y][x] = mix(fill, DARK, 0.55);
+      continue;
+    }
+    // Light from the top left: bright rim on top, softer on the left, shade on the bottom and right.
+    if (edge(x, y - 1)) res[y][x] = mix(c, LIGHT, 0.28);
+    else if (edge(x - 1, y)) res[y][x] = mix(c, LIGHT, 0.14);
+    else if (edge(x, y + 1)) res[y][x] = mix(c, DARK, 0.26);
+    else if (edge(x + 1, y)) res[y][x] = mix(c, DARK, 0.14);
+  }
+  const cv = document.createElement('canvas');
+  cv.width = N; cv.height = N;
+  const g = cv.getContext('2d');
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (!res[y][x]) continue;
+    g.fillStyle = res[y][x];
+    g.fillRect(x, y, 1, 1);
+  }
+  return cv;
+}
+
 export function sprite(name, over = null, key = '') {
   const id = name + '|' + key;
   if (cache.has(id)) return cache.get(id);
-  const rows = MAPS[name];
-  const c = document.createElement('canvas');
-  c.width = 16; c.height = 16;
-  const g = c.getContext('2d');
-  for (let y = 0; y < 16; y++) {
-    const row = ((rows[y] || '') + '................').slice(0, 16);
-    for (let x = 0; x < 16; x++) {
-      const ch = row[x];
-      const col = (over && over[ch]) || PAL[ch];
-      if (!col) continue;
-      g.fillStyle = col;
-      g.fillRect(x, y, 1, 1);
-    }
-  }
+  const c = paint(MAPS[name], over);
   cache.set(id, c);
   return c;
 }
@@ -119,9 +192,9 @@ for (let f = 0; f < 3; f++) {
 }
 function mirror(c) {
   const m = document.createElement('canvas');
-  m.width = 16; m.height = 16;
+  m.width = c.width; m.height = c.height;
   const g = m.getContext('2d');
-  g.translate(16, 0); g.scale(-1, 1); g.drawImage(c, 0, 0);
+  g.translate(c.width, 0); g.scale(-1, 1); g.drawImage(c, 0, 0);
   return m;
 }
 const mirrorCache = new Map();
@@ -218,4 +291,88 @@ export function itemIcon(id, type, rarity = 'common') {
   const url = c.toDataURL();
   iconCache.set(id, url);
   return url;
+}
+
+// ---------- Floor and wall tiles (32x32 for a 16x16 game tile) ----------
+// Painted once per look and cached. kind: floor | safe | wall | walltop. v: a small number that picks
+// the brick offset, the speckle pattern and any decoration (puddle, crack, mess), so rooms don't look stamped.
+const tileCache = new Map();
+function hash(a, b) { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return (h ^ (h >>> 16)) >>> 0; }
+export function tileVariant(x, y) { return hash(x, y) % 8; }
+export function tileArt(kind, c, v = 0, deco = 0) {
+  const id = kind + '|' + c.join(',') + '|' + v + '|' + deco;
+  let cv = tileCache.get(id);
+  if (cv) return cv;
+  cv = document.createElement('canvas');
+  cv.width = 32; cv.height = 32;
+  const g = cv.getContext('2d');
+  const R = (col, x, y, w = 1, h = 1) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  if (kind === 'walltop') {
+    R('#140e20', 0, 0, 32, 32);
+    R('#1a1328', (v * 7) % 28, (v * 11) % 28, 2, 1);
+  } else if (kind === 'wall') {
+    const [base, cap, mortar, foot] = c;
+    R(base, 0, 0, 32, 32);
+    // Cap stone along the top with a lit edge.
+    R(cap, 0, 0, 32, 4); R(mix(cap, LIGHT, 0.25), 0, 0, 32, 1); R(mix(cap, DARK, 0.3), 0, 3, 32, 1);
+    // Three courses of staggered bricks, each with a lit top and a shaded bottom.
+    const rows = [[4, 7, 0], [12, 7, 8], [20, 6, 4]];
+    for (const [y, h, shift] of rows) {
+      const off = (shift + (v & 1) * 8) % 16;
+      R(mortar, 0, y + h, 32, 1);
+      for (let bx = -off; bx < 32; bx += 16) {
+        R(mortar, bx, y, 1, h);
+        R(mix(base, LIGHT, 0.12), bx + 1, y, 15, 1);
+        R(mix(base, DARK, 0.18), bx + 1, y + h - 1, 15, 1);
+      }
+    }
+    if (v === 3) { R(mortar, 9, 14, 1, 3); R(mortar, 10, 16, 2, 1); }
+    if (v === 6) { R(mix(base, '#6bbf59', 0.35), 22, 25, 3, 1); R(mix(base, '#6bbf59', 0.35), 23, 24, 1, 1); }
+    // Base shadow where the wall meets the floor.
+    R(foot, 0, 27, 32, 5); R(mix(foot, DARK, 0.4), 0, 31, 32, 1);
+  } else if (kind === 'safe') {
+    // Wooden planks (or painted boards on later floors), seams staggered per tile.
+    const [a, b, hi] = c;
+    for (let p = 0; p < 4; p++) {
+      const y = p * 8, col = (p + v) % 2 ? a : b;
+      R(col, 0, y, 32, 8);
+      R(mix(col, LIGHT, 0.16), 0, y, 32, 1);
+      R(mix(col, DARK, 0.35), 0, y + 7, 32, 1);
+      R(mix(col, DARK, 0.07), (p * 9 + v * 5) % 20 + 4, y + 3 + (p & 1), 7, 1);
+      if ((p + v) % 3 === 0) {
+        const seam = (p * 13 + v * 7) % 24 + 4;
+        R(mix(col, DARK, 0.3), seam, y + 1, 1, 6);
+        R(mix(hi, LIGHT, 0.1), seam + 1, y + 1, 1, 6);
+      }
+    }
+  } else {
+    const [a, b, edge] = c;
+    const base = v & 1 ? a : b;
+    R(base, 0, 0, 32, 32);
+    // Beveled stone: thin grout on the top/left, a lit inner edge and a soft shadow on the bottom/right.
+    R(edge, 0, 0, 32, 1); R(edge, 0, 0, 1, 32);
+    R(mix(base, LIGHT, 0.1), 1, 1, 31, 1); R(mix(base, LIGHT, 0.06), 1, 1, 1, 31);
+    R(mix(base, DARK, 0.12), 1, 31, 31, 1); R(mix(base, DARK, 0.08), 31, 1, 1, 31);
+    // A few speckles so big rooms don't look flat.
+    let h = hash(v, 99);
+    for (let i = 0; i < 5; i++) {
+      const sx = 3 + (h % 26), sy = 3 + ((h >>> 5) % 26);
+      R(mix(base, i % 2 ? DARK : LIGHT, i % 2 ? 0.16 : 0.08), sx, sy, i === 0 ? 2 : 1, 1);
+      h = hash(h, i);
+    }
+    if (v === 5) { R(mix(base, DARK, 0.2), 6, 20, 5, 1); R(mix(base, DARK, 0.2), 10, 21, 1, 3); }
+    if (deco === 1) { // puddle
+      R('#2c4f7a', 7, 18, 18, 7); R('#2c4f7a', 9, 17, 13, 9); R('#3a6ea5', 9, 18, 14, 6); R('#3a6ea5', 8, 19, 16, 4);
+      R('#6aa0d8', 10, 19, 6, 1); R('#9cc6ee', 11, 19, 2, 1); R('#6aa0d8', 18, 22, 3, 1);
+    } else if (deco === 2) { // crack
+      const cr = '#2a1f38';
+      R(cr, 6, 7, 1, 4); R(cr, 7, 10, 1, 5); R(cr, 8, 14, 4, 1); R(cr, 11, 15, 1, 2); R(cr, 12, 16, 4, 1); R(cr, 16, 17, 1, 5); R(cr, 7, 12, 3, 1);
+      R(mix(base, LIGHT, 0.15), 8, 8, 1, 3); R(mix(base, LIGHT, 0.15), 13, 15, 3, 1);
+    } else if (deco === 3) { // a little mess: a crumpled ticket and a dark stain
+      R('#1a1426', 19, 9, 6, 5); R('#e8dcc0', 20, 9, 4, 4); R('#fff6e0', 20, 9, 3, 1); R('#c9c3da', 23, 11, 1, 2); R('#8b84a3', 21, 11, 2, 1);
+      R('#7a1c2e', 9, 21, 5, 2); R('#7a1c2e', 10, 23, 3, 1); R('#c8334a', 10, 21, 2, 1);
+    }
+  }
+  tileCache.set(id, cv);
+  return cv;
 }
