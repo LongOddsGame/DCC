@@ -257,7 +257,12 @@ export function generateFloor(seed, floor, opts = {}) {
   }
 
   // Mob groups: more traits, bigger groups and more elites in later stages.
-  let mi = 0, quietRoom = false;
+  let mi = 0;
+  const earlyCap = (fl, r) => {
+    const big = r.w * r.h >= 49 ? 1 : 0;
+    if (fl === 1) return r.stage === 0 ? 1 : 1 + big;
+    return (r.stage < 2 ? 1 : 2) + big;
+  };
   // Every fight room has at least two groups, and many get a third (owner: too easy, more mobs).
   // Deeper floors and later stages pack rooms tighter.
   // Except Floor 1 stage 1 (owner: new heroes kept dying at level 1): one group per room, sometimes two,
@@ -270,17 +275,13 @@ export function generateFloor(seed, floor, opts = {}) {
       if (!p) continue;
       const depth = depthOf(r);
       const m = { id: 'm' + mi++, x: p.x, y: p.y, depth, ...makeGroup(rng, types, traitIds, depth, !easy && rng.chance(0.03 + depth * 0.07), easy) };
-      // Playtest (1000 sim runs): Floor 1 stages 1 and 2 had ~2 groups per room, 77% of fights were mobs jumping you
-      // and half started within 10 seconds of the last. Now one group per room on all of Floor 1 (stages 3-4 too: Floor 1 still took ~70 minutes). The extra groups are still
-      // rolled (and skipped) so the rest of the floor, and old saves, keep the same layout and mob ids.
-      if (floor === 1 && gi > 0) continue;
-      // Playtest round 3, build 2 (shorter floors): Floor 2 gets one group per room in stages 1-2 and at most two in 3-4,
-      // and every other fight room in Floor 1 stage 4 is left empty. Rolls are kept, so layouts and ids don't change.
-      if (floor === 2 && gi > (r.stage < 2 ? 0 : 1)) continue;
-      if (floor === 1 && r.stage === STAGES - 1 && quietRoom) continue;
+      // Floors 1 and 2 cap the groups per room (playtests: too many fights back to back). The extra groups are
+      // still rolled (and skipped), so layouts and mob ids don't change. The wider halls (#42) made rooms about a
+      // third bigger, so big rooms (49+ tiles) get one more group than small ones (playtest, 2026-11-29: heroes
+      // fought half as often and reached the bosses 2 levels short).
+      if (floor <= 2 && gi >= earlyCap(floor, r)) continue;
       mobs.push(m);
     }
-    if (floor === 1 && r.stage === STAGES - 1) quietRoom = !quietRoom;
   }
 
   const decor = new Uint8Array(W * H);
