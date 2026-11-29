@@ -719,7 +719,7 @@ const CREATE_STEPS = ['who', 'job', 'intro', 'race', 'class', 'confirm'];
 // Every new save rolls 8 old jobs (each with 4 random enhancements) and 8 classes (from 39) to pick from.
 function rollJobOffers() {
   const all = Object.keys(PERKS);
-  return R.shuffle(JOBS).slice(0, 8).map((j) => {
+  return R.shuffle(JOBS).slice(0, 4).map((j) => {
     const own = R.shuffle(j.perks).slice(0, 2);
     const extra = R.shuffle(all.filter((p) => !own.includes(p))).slice(0, 2);
     return { job: j.id, perks: R.shuffle([...own, ...extra]) };
@@ -728,7 +728,7 @@ function rollJobOffers() {
 // BOOKIE's Wheel: each new hero is dealt a hand of races and a hand of classes, each card with a random
 // twist (see fate.js), plus one face-down mystery card. Cards seen last time are dealt last.
 const RACE_HAND = 5, SPINS = 2;
-function classHandSize() { return unlocked().includes('picky') ? 12 : 8; }
+function classHandSize() { return unlocked().includes('picky') ? 8 : 5; }
 function dealRaces(keep) { return dealHand(RACES, RACE_HAND, 'lo_lastRaces', keep); }
 function dealClasses(keep) { return dealHand(CLASSES, classHandSize(), 'lo_lastClasses', keep); }
 function startCreate(slot) {
@@ -761,26 +761,20 @@ function pickCard(kind, id) {
 function handHtml(kind) {
   const hand = kind === 'race' ? cr.raceHand : cr.clsHand;
   const picked = kind === 'race' ? cr.race : cr.cls;
-  const sch = (x) => x.cannot && x.cannot.length ? `No ${x.cannot.map((k) => SCHOOL_NAMES[k]).join(', ')}` : 'Any spell';
   return `<div class="cards">${hand.map((h) => {
     if (h.mystery === true) {
-      return `<button class="card mystery" data-act="${kind}" data-id="${h.id}"><span class="nm">❓ MYSTERY CARD</span><span class="ds">Always a big twist. Tap to flip.</span></button>`;
+      return `<button class="card mystery" data-act="${kind}" data-id="${h.id}"><span class="nm">❓ MYSTERY</span><span class="ds">Tap to flip</span></button>`;
     }
     const x = byId(kind === 'race' ? RACES : CLASSES, h.id), t = h.twist, sel = picked === h.id;
-    const sub = kind === 'race' ? `Odds +${(x.odds + twistOdds(t)) * 20}` : `${esc(x.skill.name)} · ${esc(sch(x))}`;
-    return `<button class="card tw-${t.tier} ${sel ? 'sel' : ''}" data-act="${kind}" data-id="${h.id}"><span class="nm">${sel ? '✓ ' : ''}${esc(x.name)} ${tierTag(t)}</span><span class="ds">${sub}</span>${t.tier !== 'plain' ? `<span class="ds tw">${esc(twistText(t))}</span>` : ''}</button>`;
+    return `<button class="card tw-${t.tier} ${sel ? 'sel' : ''}" data-act="${kind}" data-id="${h.id}"><span class="nm">${sel ? '✓ ' : ''}${esc(x.name)}</span>${t.tier !== 'plain' ? `<span class="ds tw">${tierTag(t)}</span>` : ''}</button>`;
   }).join('')}</div>`;
 }
+// Hero creation helpers (owner, 2026-11-29: the old screens were too much reading).
+function stepDots(n) { return `<div class="steps">${[1, 2, 3, 4, 5].map((i) => `<i class="${i < n ? 'done' : i === n ? 'now' : ''}"></i>`).join('')}<span>STEP ${n} OF 5</span></div>`; }
+function modChips(m) { return `<div class="mods">${Object.entries(m).map(([k, v]) => `<span class="${v > 0 ? 'up' : 'down'}">${v > 0 ? '+' : ''}${v} ${STAT_NAMES[k]}</span>`).join('')}</div>`; }
+function twistShort(t) { return !t || t.tier === 'plain' ? '' : `<p class="tw-line" style="color:${TIERS[t.tier].color}">🎲 ${esc(TIERS[t.tier].name)} twist: ${esc(twistText(t))}</p>`; }
 function wheelHtml() {
-  return `<p class="muted" style="font-size:13px; margin:0">Twists: <span style="color:${TIERS.lucky.color}">Lucky</span> small bonus · <span style="color:${TIERS.wild.color}">Wild</span> big bonus, a catch · <span style="color:${TIERS.jackpot.color}">Jackpot</span> big bonus</p>
-    <button class="btn purple" data-act="respin" ${cr.spins > 0 ? '' : 'disabled'}>🎲 NEW CARDS (${cr.spins} left)</button>`;
-}
-function bookieHandLine(kind) {
-  const hand = kind === 'race' ? cr.raceHand : cr.clsHand;
-  const shown = hand.filter((h) => h.mystery !== true);
-  if (shown.some((h) => h.twist.tier === 'jackpot')) return 'A JACKPOT card! The Patrons are sweating.';
-  if (shown.filter((h) => h.twist.tier === 'wild').length >= 2) return 'Lots of Wild cards. Big bonus, big catch.';
-  return kind === 'race' ? 'Pick a body. Any body.' : 'Now pick what you do for a living. Down here, I mean.';
+  return `<button class="btn purple" data-act="respin" ${cr.spins > 0 ? '' : 'disabled'}>🎲 NEW CARDS (${cr.spins} left)</button>`;
 }
 // Random names come from names.js (tens of thousands of combos, recent picks avoided).
 function randomName(sex) {
@@ -799,6 +793,7 @@ function renderCreate() {
     showOverlay(`
       <button class="btn gold" data-act="quick">⚡ QUICK START</button>
       <p class="muted" style="font-size:14px; margin-top:-4px; text-align:center">BOOKIE picks a hero. You jump right in.</p>
+      ${stepDots(1)}
       <h2>WHO WERE YOU?</h2>
       <p class="muted">You were a regular person. Then the world ended.</p>
       <div class="preview"><img src="${preview}" alt=""><div style="flex:1">
@@ -815,6 +810,7 @@ function renderCreate() {
   } else if (cr.step === 'job') {
     const pick = cr.job && offerFor(cr.job);
     showOverlay(`
+      ${stepDots(2)}
       <h2>YOUR OLD JOB</h2>
       <p class="muted">Pick your old job. Then pick 2 perks.</p>
       <div class="cards">${cr.offers.map((o) => { const j = byId(JOBS, o.job); return `<button class="card ${cr.job === o.job ? 'sel' : ''}" data-act="job" data-id="${o.job}"><span class="nm">${cr.job === o.job ? '✓ ' : ''}${esc(j.name)}</span><span class="ds">${esc(j.flavor)}</span></button>`; }).join('')}</div>
@@ -832,35 +828,34 @@ function renderCreate() {
       <button class="btn red" data-act="next">STEP THROUGH THE DOOR</button>`);
   } else if (cr.step === 'race') {
     showOverlay(`
+      ${stepDots(3)}
       <h2>PICK A RACE</h2>
-      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${esc(bookieHandLine('race'))}</p></div>
-      <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)}</b> ${tierTag(rt)}</p><p class="muted" style="font-size:15px">${esc(r.desc)}</p><p class="muted" style="font-size:14px">${esc(modsText(r.mods))}</p>${twistLineHtml('Race', rt)}</div></div>
+      <div class="preview"><img src="${preview}" alt=""><div><p class="cr-nm">${esc(r.name)}</p><p class="muted" style="font-size:15px">${esc(r.desc)}</p>${modChips(r.mods)}${twistShort(rt)}</div></div>
       ${handHtml('race')}
       ${wheelHtml()}
       <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn green" data-act="next">NEXT</button></div>`, 'cr-race');
   } else if (cr.step === 'class') {
     showOverlay(`
+      ${stepDots(4)}
       <h2>PICK A CLASS</h2>
-      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${esc(bookieHandLine('cls'))}</p></div>
-      <div class="preview"><img src="${preview}" alt=""><div><p><b>${esc(r.name)} ${esc(c.name)}</b> ${tierTag(ct)}</p><p class="muted" style="font-size:15px">${esc(c.desc)}</p>
-        <p style="font-size:15px"><b style="color:var(--gold)">${esc(c.skill.name)}</b> (${c.skill.mp} MP): ${esc(c.skill.desc)}</p>
-        <p style="font-size:14px;color:#ff8a8a">${esc(cannotText(c))}</p>
-        <p class="muted" style="font-size:14px">${esc(modsText(c.mods))}</p>${twistLineHtml('Class', ct)}</div></div>
+      <div class="preview"><img src="${preview}" alt=""><div><p class="cr-nm">${esc(c.name)}</p><p class="muted" style="font-size:15px">${esc(c.desc)}</p>
+        <p style="font-size:15px">⚡ <b style="color:var(--gold)">${esc(c.skill.name)}:</b> ${esc(c.skill.desc)}</p>
+        ${modChips(c.mods)}${twistShort(ct)}</div></div>
       ${handHtml('cls')}
       ${wheelHtml()}
       <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn green" data-act="next">NEXT</button></div>`, 'cr-cls');
   } else if (cr.step === 'confirm') {
     const j = byId(JOBS, cr.job);
     showOverlay(`
+      ${stepDots(5)}
       <h2>READY?</h2>
       <div class="preview"><img src="${preview}" alt=""><div>
         <p><b>${esc(cr.name.trim())}</b></p>
         <p class="muted" style="font-size:15px">${cr.sex === 'f' ? 'Female' : 'Male'} ${esc(r.name)} ${esc(c.name)}, former ${esc(j.name.toLowerCase())}</p>
         <p class="muted" style="font-size:14px">${cr.perks.map((p) => esc(PERKS[p].name)).join(' + ')}</p>
-        ${twistLineHtml('Race', rt)}${twistLineHtml('Class', ct)}
+        ${twistShort(rt)}${twistShort(ct)}
         <p style="color:var(--gold); font-size:15px">Starting odds ${oddsStart(r.odds + twistOdds(rt), c.odds + twistOdds(ct))} to 1</p></div></div>
       ${backerPickHtml()}
-      <div class="bookie"><img src="${sprite('bookie').toDataURL()}" alt=""><p><b style="color:var(--pink)">BOOKIE:</b> ${r.odds + c.odds + twistOdds(rt) + twistOdds(ct) >= 20 ? 'A long shot! The Patrons love watching those fail.' : 'A safe pick. Boring, but safe.'}</p></div>
       <div class="grid2"><button class="btn grey" data-act="back">BACK</button><button class="btn red" data-act="begin">ENTER FLOOR 1</button></div>`);
   }
 }

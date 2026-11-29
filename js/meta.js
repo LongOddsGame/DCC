@@ -53,7 +53,7 @@ export const BACKERS = [
   { id: 'regular', name: 'Daily Regular', desc: 'Start with 3 bombs and a Big Mana Potion.', how: 'Score 500 points in a Daily Run.', test: (t) => !!t.flags.daily500 },
 ];
 // Not a backer, always on once earned: more classes to pick from.
-export const PICKY = { name: 'Bigger Class List', desc: 'New heroes pick from 12 classes instead of 8.', how: 'Clear Floor 1 with any hero.', test: (t) => t.cleared >= 1 };
+export const PICKY = { name: 'Bigger Class List', desc: 'New heroes pick from 8 classes instead of 5.', how: 'Clear Floor 1 with any hero.', test: (t) => t.cleared >= 1 };
 
 export function unlocked() {
   const t = totals();

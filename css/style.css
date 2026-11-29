@@ -432,3 +432,14 @@ textarea { width: 100%; font-family: var(--body); font-size: 18px; line-height: 
 .locked-list summary { cursor: pointer; font-size: 15px; color: var(--muted); padding: 6px 2px; list-style: none; }
 .locked-list summary::-webkit-details-marker { display: none; }
 .locked-list[open] summary { color: var(--gold); }
+
+/* ---------- Hero creation: step dots, stat chips, short twist line (2026-11-29) ---------- */
+.steps { display: flex; align-items: center; gap: 6px; }
+.steps i { width: 22px; height: 8px; background: var(--edge2); border: 2px solid #000; }
+.steps i.done { background: var(--green); } .steps i.now { background: var(--gold); }
+.steps span { margin-left: auto; font-family: var(--pixel); font-size: 8px; color: var(--muted); }
+.cr-nm { font-family: var(--pixel); font-size: 13px; color: var(--gold); margin: 0 0 4px; }
+.mods { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.mods span { font-size: 13px; padding: 1px 6px; border: 2px solid #000; }
+.mods .up { background: #2f7a3c; } .mods .down { background: #8e2236; }
+.tw-line { font-size: 14px; margin: 4px 0 0; }
