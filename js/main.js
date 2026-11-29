@@ -2489,7 +2489,10 @@ function moveMobs() {
 
 // New mob groups wander in every so often. Bosses never come back.
 function respawnMobs() {
-  const cap = FL.mobs.length;
+  // Playtest round 3, build 2 (shorter floors): on Floors 1 and 2 the refills come half as often (80s, set in frameStep),
+  // two groups at most, and stop once the floor holds 60% of its starting mobs. About half of all fights were refills.
+  const early = FL.floor <= 2;
+  const cap = early ? Math.ceil(FL.mobs.length * 0.6) : FL.mobs.length;
   if (mobsLive.length >= cap) return;
   const hero = G.pos;
   const rooms = FL.rooms.filter((r) => {
@@ -2497,7 +2500,7 @@ function respawnMobs() {
     return d > 14 && d < 60 && !FL.safeRooms.includes(r);
   });
   let made = 0;
-  for (let tries = 0; tries < 20 && made < 3 && rooms.length; tries++) {
+  for (let tries = 0; tries < 20 && made < (early ? 2 : 3) && rooms.length; tries++) {
     const r = R.pick(rooms);
     const easy = isEasyStart(FL.floor, r);
     // Floor 1 stage 1 refills at half the rate, one small group at a time.
@@ -5111,7 +5114,7 @@ function frameStep(now) {
       }
       if (!FL.tutorial) {
         G.respawnT += dt;
-        if (G.respawnT >= 40) { G.respawnT = 0; respawnMobs(); }
+        if (G.respawnT >= (G.floor <= 2 ? 80 : 40)) { G.respawnT = 0; respawnMobs(); }
       }
       hudTick += dt;
       if (hudTick > 0.5) { hudTick = 0; updateHud(); }
