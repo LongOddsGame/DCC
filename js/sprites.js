@@ -1,4 +1,6 @@
 // Pixel art: a 24 color palette and 16x16 sprite maps, rebuilt at 32x32 for the screen (see paint()).
+import { heroGrid } from './hero64.js?v=__BUILD_VERSION__';
+
 export const PAL = {
   k: '#1a1426', o: '#5a5373', O: '#8b84a3', w: '#fff6e0', e: '#e8dcc0',
   s: '#f2b48a', S: '#c47a5a', h: '#5b3a29', b: '#3a6ea5', B: '#6aa0d8',
@@ -156,40 +158,6 @@ export function sprite(name, over = null, key = '') {
   return c;
 }
 
-// Hero poses: facing down, up or sideways, each with an idle frame and two walking frames.
-const HERO_BACK = ['................', '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', '...khhhhhhhhk...', '...khhhhhhhhk...', '...kshhhhhhsk...', '....kSSSSSSk....', '...kkbbbbbbkk...', '..kbbbbbbbbbbk..', '..ksbbbbbbbbsk..', '..kskbbbbbbksk..', '...kkbbbbbbkk...', '....kookkook....', '....kkk..kkk....', '................'];
-const HERO_SIDE = ['................', '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', '...ksssshhhhk...', '...kskssshhhk...', '..kssssssshhk...', '....ksSSSssk....', '....kkbbbbkk....', '....kbbBbbbk....', '....kbsBbbbk....', '....kbskbbbk....', '....kkbbbbkk....', '.....kookok.....', '.....kkkkkk.....', '................'];
-const LEGS = {
-  front: [['....kookkook....', '....kkk..kkk....'], ['....kookkkk.....', '....kkk.........'], ['.....kkkkook....', '.........kkk....']],
-  side: [['.....kookok.....', '.....kkkkkk.....'], ['....kook.kok....', '....kkk...kk....'], ['.....kookk......', '.....kkkk.......']],
-};
-function withLegs(rows, legs) { return [...rows.slice(0, 13), legs[0], legs[1], rows[15]]; }
-for (let f = 0; f < 3; f++) {
-  MAPS['hero_down' + f] = withLegs(MAPS.hero, LEGS.front[f]);
-  MAPS['hero_up' + f] = withLegs(HERO_BACK, LEGS.front[f]);
-  MAPS['hero_left' + f] = withLegs(HERO_SIDE, LEGS.side[f]);
-}
-// Female variants: long hair that falls past the shoulders.
-function longHair(rows, cols) {
-  const out = rows.slice();
-  for (let y = 4; y <= 9; y++) {
-    const r = out[y].split('');
-    for (const [hx, kx] of cols) {
-      if (r[hx] === '.' || (y >= 4 && r[hx] === 'k' && y < 8)) r[hx] = 'h';
-      if (r[kx] === '.') r[kx] = 'k';
-    }
-    out[y] = r.join('');
-  }
-  const last = out[10].split('');
-  for (const [hx] of cols) if (last[hx] === '.') last[hx] = 'k';
-  out[10] = last.join('');
-  return out;
-}
-for (let f = 0; f < 3; f++) {
-  MAPS['heroF_down' + f] = longHair(MAPS['hero_down' + f], [[2, 1], [13, 14]]);
-  MAPS['heroF_up' + f] = longHair(MAPS['hero_up' + f], [[2, 1], [13, 14]]).map((r, y) => (y === 7 ? '....khhhhhhk....' : r));
-  MAPS['heroF_left' + f] = longHair(MAPS['hero_left' + f], [[12, 13]]);
-}
 function mirror(c) {
   const m = document.createElement('canvas');
   m.width = c.width; m.height = c.height;
@@ -202,33 +170,48 @@ export function flipped(c) {
   if (!mirrorCache.has(c)) mirrorCache.set(c, mirror(c));
   return mirrorCache.get(c);
 }
-// Race features (horns, ears, fins, glowing eyes...) are extra pixels painted over the hero map.
-function withFeat(name, race, view) {
-  const px = race.feat && (race.feat[view] || race.feat.all);
-  if (!px) return name;
-  const key = name + '#' + race.id;
-  if (!MAPS[key]) {
-    const rows = MAPS[name].map((r) => r.split(''));
-    for (const [x, y, ch] of px) rows[y][x] = ch;
-    MAPS[key] = rows.map((r) => r.join(''));
+// ---------- The 64x64 hand-drawn hero (js/hero64.js) ----------
+// Colors: the palette, then the race/class/NPC overrides, then shades worked out from those.
+function heroColors(over) {
+  const m = { ...PAL, ...over };
+  const s = m.s, h = m.h, b = m.b, o = m.o;
+  return { ...m, 4: mix(s, LIGHT, 0.28), 7: mix(s, '#ff5fa2', 0.4), 1: mix(h, LIGHT, 0.32), 2: mix(h, DARK, 0.42), 3: mix(b, DARK, 0.32), 9: mix(o, LIGHT, 0.2), 5: mix(o, DARK, 0.3), x: '#5b3a29', X: '#8a4b2a', 6: '#3a2418' };
+}
+const heroCache = new Map();
+function hero64(view, frame, female, race, over, key) {
+  const id = view + frame + female + (race ? race.id : '') + '|' + key;
+  let cv = heroCache.get(id);
+  if (cv) return cv;
+  const grid = heroGrid(view, frame, female, race);
+  const col = heroColors(over);
+  cv = document.createElement('canvas');
+  cv.width = 64; cv.height = 64;
+  const g = cv.getContext('2d');
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const ch = grid[y][x];
+    if (ch === '.') continue;
+    g.fillStyle = col[ch] || PAL.k;
+    g.fillRect(x, y, 1, 1);
   }
-  return key;
+  heroCache.set(id, cv);
+  return cv;
 }
 // dir: down | up | left | right. frame: 0 standing, 1 and 2 mid-step.
 export function heroSprite(race, cls, dir = 'down', frame = 0, sex = 'm') {
   const over = { ...(race.over || {}), s: race.skin, S: race.shade, h: race.hair || '#5b3a29', b: cls.coat, B: cls.coatLight };
   const base = dir === 'right' ? 'left' : dir;
-  const c = sprite(withFeat((sex === 'f' ? 'heroF_' : 'hero_') + base + frame, race, base), over, race.id + cls.id);
+  const c = hero64(base, frame, sex === 'f', race, over, race.id + cls.id);
   return dir === 'right' ? flipped(c) : c;
 }
 
+const PERSON = { s: '#f2b48a', S: '#c47a5a', h: '#5b3a29', b: '#3a6ea5', B: '#6aa0d8' };
 export function docSprite() {
-  return sprite('hero', { h: '#7a1c2e', b: '#e8dcc0', B: '#fff6e0', o: '#3a6ea5' }, 'doc');
+  return hero64('down', 0, false, null, { ...PERSON, h: '#7a1c2e', b: '#e8dcc0', B: '#fff6e0', o: '#3a6ea5' }, 'doc');
 }
 
-// Quest givers are regular people: the hero sprite repainted with their own colors.
+// Quest givers are regular people: the hero drawing in their own colors.
 export function npcSprite(name, colors) {
-  return sprite('hero', colors, 'npc_' + name);
+  return hero64('down', 0, false, null, { ...PERSON, ...colors }, 'npc_' + name);
 }
 
 export function boxSprite(id) {
