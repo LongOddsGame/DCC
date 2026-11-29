@@ -223,9 +223,9 @@ export function generateFloor(seed, floor, opts = {}) {
       const depth = depthOf(r);
       const m = { id: 'm' + mi++, x: p.x, y: p.y, depth, ...makeGroup(rng, types, traitIds, depth, !easy && rng.chance(0.03 + depth * 0.07), easy) };
       // Playtest (1000 sim runs): Floor 1 stages 1 and 2 had ~2 groups per room, 77% of fights were mobs jumping you
-      // and half started within 10 seconds of the last. Now one group per room there. The extra groups are still
+      // and half started within 10 seconds of the last. Now one group per room on all of Floor 1 (stages 3-4 too: Floor 1 still took ~70 minutes). The extra groups are still
       // rolled (and skipped) so the rest of the floor, and old saves, keep the same layout and mob ids.
-      if (floor === 1 && r.stage <= 1 && gi > 0) continue;
+      if (floor === 1 && gi > 0) continue;
       mobs.push(m);
     }
   }
